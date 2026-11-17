@@ -557,7 +557,7 @@ _PROCESS_ROW = {
 }
 _PROCPOOL_ROW = {
     "name": "proc-b", "tools_total": 8, "read_only": 4, "write": 4, "unclassified": 0,
-    "write_tool_names": ["start_session", "stop_session", "destroy_pipe", "create_pipe"],
+    "write_tool_names": ["start_session", "stop_session", "destroy_pipe", "spawn_pipe"],
     "unclassified_tool_names": [],
 }
 _OTHER_ROW = {
