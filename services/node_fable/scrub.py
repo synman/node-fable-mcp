@@ -9,7 +9,8 @@ never a candidate for output; the leak vector is selection, not emission).
 
 Secret patterns live in node_fable/secret_patterns.py. Set
 NODE_FABLE_SECRET_PATTERNS_PATH to a JSON file (a list of {"pattern", "label"}
-objects) to replace them with a shared source.
+objects) or to a .py file defining SECRET_PATTERNS (a list of (regex, label)
+pairs) to replace them with a shared source.
 """
 
 from __future__ import annotations
@@ -31,10 +32,53 @@ from node_fable.errors import FableError
 _patterns = None
 
 
+def _load_pattern_module(path) -> list:
+    """Read a Python source file that defines ``SECRET_PATTERNS``: a list of
+    ``(regex, label)`` pairs, each regex a string or a compiled pattern. The file is
+    executed in a private namespace (no import, no bytecode cache beside it, no
+    ``sys.modules`` entry). Any problem is a structured error, never a guess."""
+    try:
+        namespace = {"__name__": "node_fable_pattern_source", "__file__": str(path)}
+        exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), namespace)
+    except Exception as exc:  # the file is operator-supplied code: any failure is fail-closed
+        raise FableError(
+            "missing_dependency",
+            f"failed to load the secret-pattern source at {path}: {type(exc).__name__}",
+        ) from exc
+    pairs = namespace.get("SECRET_PATTERNS")
+    if not isinstance(pairs, (list, tuple)):
+        raise FableError(
+            "missing_dependency",
+            f"the secret-pattern source at {path} must define SECRET_PATTERNS as a list",
+        )
+    patterns = []
+    for index, entry in enumerate(pairs):
+        if not (isinstance(entry, (list, tuple)) and len(entry) == 2 and isinstance(entry[1], str)):
+            raise FableError(
+                "missing_dependency",
+                f"entry {index} of SECRET_PATTERNS in {path} must be a (regex, label) pair",
+            )
+        regex, label = entry
+        try:
+            compiled = re.compile(regex) if isinstance(regex, str) else regex
+            compiled.search("")
+        except (re.error, AttributeError, TypeError) as exc:
+            raise FableError(
+                "missing_dependency",
+                f"entry {index} of SECRET_PATTERNS in {path} is not a valid regex",
+            ) from exc
+        patterns.append((compiled, label))
+    return patterns
+
+
 def _load_pattern_file(path) -> list:
-    """Compile a JSON pattern file: a list of ``{"pattern": <regex>, "label": <class>}``
-    objects (inline regex flags such as ``(?i)`` go inside the pattern). Any problem
-    is a structured error: a half-read list would be a weaker scan, never a guess."""
+    """Compile a pattern file. A ``.py`` file is a Python source defining
+    ``SECRET_PATTERNS`` (see ``_load_pattern_module``). Any other file is JSON: a list
+    of ``{"pattern": <regex>, "label": <class>}`` objects (inline regex flags such as
+    ``(?i)`` go inside the pattern). Any problem is a structured error: a half-read
+    list would be a weaker scan, never a guess."""
+    if path.suffix == ".py":
+        return _load_pattern_module(path)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

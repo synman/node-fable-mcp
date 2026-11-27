@@ -43,7 +43,8 @@ the launch path above, never eligibility.
   server fails closed without it (portable code ships no personal emails).
 - Optional: your own secret-pattern list. The built-in list is
   `services/node_fable/secret_patterns.py`; `secret_patterns_path` points at a
-  JSON file (a list of `{"pattern": <regex>, "label": <class>}`) that replaces it.
+  JSON file (a list of `{"pattern": <regex>, "label": <class>}`) or at a `.py`
+  file defining `SECRET_PATTERNS` (a list of `(regex, label)` pairs) that replaces it.
 
 ## Setup
 
@@ -115,7 +116,7 @@ explicit `[]` is the operator's deliberate choice of none.
 | `child_env_passthrough` | `NODE_FABLE_CHILD_ENV_PASSTHROUGH` | none (empty environment) | JSON list of environment variable names copied to a launched child |
 | `child_env_user_var` | `NODE_FABLE_CHILD_ENV_USER_VAR` | none | Name of the variable carrying the account's user name; set from this process or the home directory's base name |
 | `child_env_set` | `NODE_FABLE_CHILD_ENV_SET` | none | JSON object of fixed variables set for a launched child |
-| `secret_patterns_path` | `NODE_FABLE_SECRET_PATTERNS_PATH` | built-in list | JSON file that replaces the built-in secret patterns |
+| `secret_patterns_path` | `NODE_FABLE_SECRET_PATTERNS_PATH` | built-in list | JSON file, or `.py` file defining `SECRET_PATTERNS`, that replaces the built-in secret patterns |
 | `extra_internal_tlds` | `NODE_FABLE_EXTRA_INTERNAL_TLDS` | none | Comma-separated extra top-level domains the optional hostname aliasing treats as internal |
 | `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per consultation, passed through `{budget_usd}` |
 | `timeout_s` | `NODE_FABLE_TIMEOUT_S` | `3600` | Subprocess timeout; on expiry the whole process group is killed (a `plan` at high effort died at an earlier 900s default with all work lost) |

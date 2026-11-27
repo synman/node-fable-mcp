@@ -46,6 +46,55 @@ def test_override_file_replaces_the_built_in_list(monkeypatch, tmp_path):
     scrub.scan_or_refuse(f"clean text {PLANTED_AWS[:10]}")  # the built-in list is gone
 
 
+def test_override_py_source_replaces_the_built_in_list(monkeypatch, tmp_path):
+    f = tmp_path / "shared_patterns.py"
+    f.write_text(
+        "import re\n"
+        "SECRET_PATTERNS = [(re.compile(r'ZZTOP[0-9]{4}'), 'compiled one'), ('YYTOP[0-9]{4}', 'string one')]\n"
+    )
+    monkeypatch.setenv("NODE_FABLE_SECRET_PATTERNS_PATH", str(f))
+    monkeypatch.setattr(scrub, "_patterns", None)
+    assert [label for _p, label in scrub.secret_patterns()] == ["compiled one", "string one"]
+    for text, label in (("see ZZTOP1234", "compiled one"), ("see YYTOP1234", "string one")):
+        with pytest.raises(FableError) as ei:
+            scrub.scan_or_refuse(text)
+        assert ei.value.payload()["pattern_class"] == label
+    assert not (tmp_path / "__pycache__").exists()
+
+
+def test_the_commit_gate_is_a_valid_py_source():
+    """The workspace points the setting at the commit gate itself: its patterns must load."""
+    gate = Path(__file__).resolve().parents[3] / "services" / "commit_policy_gate.py"
+    if not gate.is_file():
+        pytest.skip("commit gate not present in this layout")
+    loaded = scrub._load_pattern_file(gate)
+    assert len(loaded) >= 5
+    assert "AWS access key id" in [label for _p, label in loaded]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "raise RuntimeError('boom')",
+        "SECRET_PATTERNS = []",
+        "SECRET_PATTERNS = 'x'",
+        "SECRET_PATTERNS = [('(', 'bad regex')]",
+        "SECRET_PATTERNS = [('x',)]",
+        "SECRET_PATTERNS = [(3, 'x')]",
+        "x = 1",
+        "def (:",
+    ],
+)
+def test_override_py_source_that_gives_no_patterns_fails_closed(monkeypatch, tmp_path, body):
+    f = tmp_path / "bad.py"
+    f.write_text(body)
+    monkeypatch.setenv("NODE_FABLE_SECRET_PATTERNS_PATH", str(f))
+    monkeypatch.setattr(scrub, "_patterns", None)
+    with pytest.raises(FableError) as ei:
+        scrub.scan_or_refuse("anything")
+    assert ei.value.error_class == "missing_dependency"
+
+
 @pytest.mark.parametrize(
     "body",
     [
