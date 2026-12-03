@@ -28,7 +28,10 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
 - Account selection over the deployment-supplied `NODE_FABLE_ACCOUNTS`
   allowlist intersected with the live accounts snapshot; fails CLOSED when unset.
   The rule has four terms : not `disabled`, 5h avail
-  > 0, 7d avail > 0, and among those the greatest remaining Fable avail. An
+  > 0, 7d avail > 0, and among those the greatest remaining Fable avail. A 5h
+  window the accounts command did not report is unknown and passes (operator
+  order 2026-12-03); a missing 7d window still fails, and a present 5h of 0 is a
+  hard stop. An
   account the snapshot reports `disabled` is excluded from selection and still
   disclosed in `fable_headroom`'s rows.
 - **`is_active` is not a selection term.** The current default login

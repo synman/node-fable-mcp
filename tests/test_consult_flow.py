@@ -112,6 +112,17 @@ def _wire(monkeypatch, spawn, rows=("a@example.com", "b@example.com"), scrub_cou
         monkeypatch.setattr(scrub, "scan_or_refuse", scrub_counter)
 
 
+@pytest.mark.parametrize("measured", [False, True])
+def test_fresh_success_discloses_whether_the_5h_window_was_measured(env, monkeypatch, measured):
+    rows = _rows("a@example.com")
+    rows[0].update(five_h_measured=measured, five_h_avail=90.0 if measured else None)
+    monkeypatch.setattr(runner, "_spawn", SpawnRecorder([(0, _ok_stdout(), "", False)]))
+    monkeypatch.setattr(accounts, "account_rows", lambda snapshot=None, cooldowns=None: rows)
+    out = runner.consult(role="plan", brief="plan the refactor")
+    assert out["status"] == "ok"
+    assert out["five_h_measured"] is measured
+
+
 def test_fresh_success_first_candidate(env, monkeypatch):
     spawn = SpawnRecorder([(0, _ok_stdout(), "", False)])
     counter = ScrubCounter()

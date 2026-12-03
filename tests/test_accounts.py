@@ -37,10 +37,12 @@ def _snapshot(*accts):
 
 
 def _usage(five=10.0, seven=20.0, fable=None):
-    windows = [
-        ("5h", five, "2026-09-07T10:00:00Z"),
-        ("7d", seven, "2026-09-12T10:00:00Z"),
-    ]
+    """``five=None`` or ``seven=None`` leaves that window out, as the accounts command does."""
+    windows = []
+    if five is not None:
+        windows.append(("5h", five, "2026-09-07T10:00:00Z"))
+    if seven is not None:
+        windows.append(("7d", seven, "2026-09-12T10:00:00Z"))
     if fable is not None:
         windows.append(("Fable", fable, None))
     return windows
@@ -87,6 +89,28 @@ def test_gate_and_rank_missing_fable_window_still_gates_but_no_rank():
     r = accounts.fable_gate_and_rank(_usage(five=10.0, seven=20.0))
     assert r["gate_ok"] is True
     assert r["fable_headroom"] is None
+
+
+def test_gate_and_rank_missing_5h_window_is_unknown_and_passes_on_7d():
+    # The accounts command reports no 5h row for some accounts that have free
+    # quota (operator order 2026-12-03). Absent is unknown, not exhausted: the
+    # gate rests on the 7d window and the row says the 5h was not measured.
+    r = accounts.fable_gate_and_rank(_usage(five=None, seven=42.0, fable=42.0))
+    assert r["five_h_avail"] is None
+    assert r["five_h_measured"] is False
+    assert r["seven_d_avail"] == 58.0
+    assert r["fable_headroom"] == 58.0
+    assert r["gate_ok"] is True
+
+
+def test_gate_and_rank_present_5h_is_measured():
+    assert accounts.fable_gate_and_rank(_usage(five=10.0, seven=20.0))["five_h_measured"] is True
+
+
+def test_gate_and_rank_missing_5h_still_needs_a_7d_window_with_headroom():
+    # Unknown 5h does not loosen the 7d gate: 7d exhausted, or 7d absent too, fails.
+    assert accounts.fable_gate_and_rank(_usage(five=None, seven=100.0, fable=10.0))["gate_ok"] is False
+    assert accounts.fable_gate_and_rank(_usage(five=None, seven=None, fable=10.0))["gate_ok"] is False
 
 
 def test_gate_and_rank_missing_usage_fails_gate():
@@ -261,6 +285,7 @@ def test_not_in_cswap_row_carries_disabled_field(monkeypatch):
     assert rows[0]["not_in_cswap"] is True
     assert rows[0]["disabled"] is False
     assert rows[0]["gate_ok"] is False
+    assert rows[0]["five_h_measured"] is False
 
 
 def test_5h_gate_excludes_from_select(monkeypatch):
@@ -337,8 +362,29 @@ def test_missing_usage_fails_gate_excluded_not_ranked_last(monkeypatch):
     assert nousage["gate_ok"] is False
     assert nousage["fable_headroom"] is None
     assert nousage["five_h_avail"] is None
+    assert nousage["five_h_measured"] is False
     assert nousage["seven_d_avail"] is None
     assert nousage["usage_age_s"] is None
+
+
+def test_7d_and_fable_only_account_is_selected_and_discloses_the_missing_5h(monkeypatch):
+    # The live case: the active account reports 7d and Fable but no 5h row. It is a
+    # candidate, ranked by Fable headroom, and its row says the 5h was not measured.
+    monkeypatch.setenv(config.ENV_ACCOUNTS, "full@example.com,partial@example.com,spent@example.com")
+    snap = _snapshot(
+        _acct("full@example.com", usage=_usage(five=10.0, seven=10.0, fable=60.0)),
+        _acct("partial@example.com", active=True, usage=_usage(five=None, seven=67.0, fable=42.0)),
+        _acct("spent@example.com", usage=_usage(five=100.0, seven=10.0, fable=1.0)),
+    )
+    rows = accounts.account_rows(snapshot=snap, cooldowns={})
+    # Fable pct_used 42 leaves 58 headroom, above full's 40, so the partial account ranks first.
+    assert [c["email"] for c in accounts.select(rows)] == ["partial@example.com", "full@example.com"]
+    by = {r["email"]: r for r in rows}
+    assert by["partial@example.com"]["five_h_avail"] is None
+    assert by["partial@example.com"]["five_h_measured"] is False
+    assert by["partial@example.com"]["gate_ok"] is True
+    assert by["full@example.com"]["five_h_measured"] is True
+    assert by["spent@example.com"]["gate_ok"] is False  # a present 5h of 0 is still a hard stop
 
 
 def test_missing_fable_window_gate_passes_but_ranks_last(monkeypatch):

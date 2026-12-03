@@ -25,7 +25,7 @@ from pydantic import Field
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -226,13 +226,15 @@ def fable_headroom() -> str:
 
     `is_active` is NOT a term: the logged-in account competes like any other and
     selector_would_pick names it when it wins. It only selects the launch path.
-    A missing 5h or 7d reading FAILS the gate; a missing Fable reading ranks
-    that account last, disclosed as `fable_headroom: null`.
+    A missing 7d reading FAILS the gate. A missing 5h reading is unknown and
+    passes, disclosed as `five_h_measured: false`; a 5h reading of 0 still
+    fails it. A missing Fable reading ranks that account last, disclosed as
+    `fable_headroom: null`.
 
     Returns:
         JSON {status:"ok", accounts:[{email, is_active, windows:[{label,
-        pct_used, resets_at}], five_h_avail, seven_d_avail, fable_headroom,
-        gate_ok, usage_age_s, in_cooldown, disabled}, ...],
+        pct_used, resets_at}], five_h_avail, five_h_measured, seven_d_avail,
+        fable_headroom, gate_ok, usage_age_s, in_cooldown, disabled}, ...],
         selector_would_pick: <email|null>}. selector_would_pick is the account
         a fresh fable_consult would try first right now.
     """

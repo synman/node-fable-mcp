@@ -11,7 +11,7 @@ lets through.
 Eligibility gate (if 5h avail > 0 and 7d avail > 0, use the enabled account
 with the greatest available Fable amount): BOTH the 5-hour and the 7-day window
 are GATES — an account with either window exhausted is not a candidate at
-all — and the RANK is the per-model Fable window's own headroom, not the
+all, and a window that was never reported is handled below — and the RANK is the per-model Fable window's own headroom, not the
 minimum of it and 5h. This supersedes the module's former 7d-excluding
 policy: 7d used to be left out of eligibility entirely, on the theory that
 the slow axis wastes proactive capacity by holding an account out early.
@@ -41,10 +41,17 @@ returned that particular label) is DISCLOSED, never silently voted as passing or
 failing by default substitution. The two missing-input cases resolve in
 OPPOSITE directions, because they sit on opposite sides of the gate/rank
 split:
-  - A missing 5h or 7d reading FAILS the gate. "We could not measure it" is
+  - A missing 7d reading FAILS the gate. "We could not measure it" is
     never "it passed" — an unmeasured window is exactly the case the gate
     exists to keep out, since it is exactly the case nothing here can rule
     out an immediate 429 on.
+  - A missing 5h reading is UNKNOWN, not exhausted, and does NOT fail the
+    gate (operator order, 2026-12-03 16:22 EST, relayed by the workspace
+    session as message b82ba58fe1a4: the accounts command reports no 5h row for some
+    accounts that have free quota, and failing closed on it blocked every
+    consult). The gate then rests on the windows that were reported, the 7d
+    reading, and the account row says so with ``five_h_measured: false``. A 5h
+    row that IS present still gates: 0 available is a hard stop.
   - A missing Fable reading does NOT fail the gate (Fable is rank-only, not
     a gate input) — an account that clears 5h/7d but has no Fable reading
     yet stays a candidate, ranked LAST among gate-passers, disclosed via
@@ -81,17 +88,21 @@ def fable_gate_and_rank(windows) -> dict:
     """The 5h/7d/Fable window headrooms plus the gate verdict, computed from
     an account's ``(label, pct_used, resets_at)`` windows.
 
-    Gate: ``five_h_avail is not None and five_h_avail > 0`` AND the same for
-    ``seven_d_avail`` — both windows must be MEASURED and both must show
-    headroom, per the maintainer's rule (see module docstring). A window
-    absent from the snapshot fails the gate; it never passes it by
+    Gate: ``seven_d_avail is not None and seven_d_avail > 0`` AND
+    ``five_h_avail is None or five_h_avail > 0`` — the 7d window must be
+    MEASURED and show headroom, and a 5h window that was reported must show
+    headroom too. A 5h window absent from the snapshot is unknown, not
+    exhausted: it does not fail the gate, and ``five_h_measured`` is false so
+    the reader can see the gate ran without it (see module docstring). A 7d
+    window absent from the snapshot fails the gate; it never passes it by
     default.
 
     Rank: ``fable_headroom`` — the Fable-scoped window's own headroom,
     independent of 5h/7d. None when the Fable window was not reported (does
     NOT affect ``gate_ok``; see module docstring's missing-Fable case).
 
-    Returns: {"five_h_avail", "seven_d_avail", "fable_headroom", "gate_ok"}.
+    Returns: {"five_h_avail", "five_h_measured", "seven_d_avail",
+    "fable_headroom", "gate_ok"}.
     """
     five_h_pct = _window_pct(windows, "5h")
     seven_d_pct = _window_pct(windows, "7d")
@@ -100,11 +111,12 @@ def fable_gate_and_rank(windows) -> dict:
     seven_d_avail = None if seven_d_pct is None else 100.0 - seven_d_pct
     fable_headroom = None if fable_pct is None else 100.0 - fable_pct
     gate_ok = (
-        five_h_avail is not None and five_h_avail > 0
+        (five_h_avail is None or five_h_avail > 0)
         and seven_d_avail is not None and seven_d_avail > 0
     )
     return {
         "five_h_avail": five_h_avail,
+        "five_h_measured": five_h_avail is not None,
         "seven_d_avail": seven_d_avail,
         "fable_headroom": fable_headroom,
         "gate_ok": gate_ok,
@@ -124,6 +136,7 @@ def _row(snap: Any, cooldown_until: float | None, now: float) -> dict:
             for label, pct, resets_at in windows
         ],
         "five_h_avail": gr["five_h_avail"],
+        "five_h_measured": gr["five_h_measured"],
         "seven_d_avail": gr["seven_d_avail"],
         "fable_headroom": gr["fable_headroom"],
         "gate_ok": gr["gate_ok"],
@@ -157,6 +170,7 @@ def account_rows(snapshot=None, cooldowns: dict[str, float] | None = None) -> li
                 "is_active": False,
                 "windows": [],
                 "five_h_avail": None,
+                "five_h_measured": False,
                 "seven_d_avail": None,
                 "fable_headroom": None,
                 "gate_ok": False,

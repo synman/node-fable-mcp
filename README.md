@@ -27,8 +27,8 @@ outright (patterns kept in one module, `services/node_fable/secret_patterns.py` 
 never redact-and-send).
 
 Account selection is four terms and nothing else: not `disabled`, 5h
-available > 0, 7d available > 0, and among those the greatest remaining
-Fable availability. Being the active login is **not** a term — it selects
+available > 0 (a 5h window that was never reported is unknown and passes),
+7d available > 0, and among those the greatest remaining Fable availability. Being the active login is **not** a term — it selects
 the launch path above, never eligibility.
 
 ## Prerequisites
@@ -153,7 +153,7 @@ fable_headroom()
                 "windows":[{"label":"5h","pct_used":12.0,"resets_at":"..."},
                            {"label":"7d","pct_used":48.0,"resets_at":"..."},
                            {"label":"Fable","pct_used":30.0,"resets_at":null}],
-                "five_h_avail":88.0,"seven_d_avail":52.0,
+                "five_h_avail":88.0,"five_h_measured":true,"seven_d_avail":52.0,
                 "fable_headroom":70.0,"gate_ok":true,
                 "usage_age_s":42.1,"in_cooldown":false}, ...],
    "selector_would_pick":"..."}
@@ -161,13 +161,19 @@ fable_headroom()
 
 Percentages are **utilization** (% used); headroom ("available") = 100 −
 window pct. Eligibility is a GATE, not a single figure — an account must
-show `five_h_avail > 0` **and** `seven_d_avail > 0` to be a candidate at
-all; among gate-passing accounts, the selector ranks by `fable_headroom`
-alone (the per-model Fable window's own headroom, not the minimum of it and
-5h). A window the accounts command never reported for an account (missing, not merely
-exhausted) FAILS the 5h/7d gate — "not measured" is never voted as "passed"
-— while a missing Fable reading only affects rank (that account still
-qualifies, ranked last, disclosed via `fable_headroom: null`).
+show `seven_d_avail > 0` **and**, when a 5h window was reported,
+`five_h_avail > 0` to be a candidate at all; among gate-passing accounts, the
+selector ranks by `fable_headroom` alone (the per-model Fable window's own
+headroom, not the minimum of it and 5h). A 7d window the accounts command never
+reported (missing, not merely exhausted) FAILS the gate — "not measured" is
+never voted as "passed". A missing 5h window is unknown, not exhausted, and
+does not fail it: `five_h_avail` is `null`, `five_h_measured` is `false`, and the
+gate rests on the 7d window; a 5h window that is present at 0 still removes the
+account. A `fable_consult` that picked such an account carries
+`five_h_measured: false` in its result (`null` on a resume or a direct fallback
+tier, where no selector reading was taken). A missing Fable reading only affects
+rank (that account still qualifies, ranked last, disclosed via
+`fable_headroom: null`).
 `usage_age_s` is the staleness of the usage snapshot. The call is a read, but not a
 pure local one: the accounts command may fetch fresh usage for a stale account from
 the account usage API and refresh tokens (and so rewrite a live credential file),

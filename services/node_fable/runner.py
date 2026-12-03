@@ -843,7 +843,12 @@ def _fallback_disclosure(model_used: str | None) -> str | None:
     )
 
 
-def _ok_payload(data: dict, *, role: str, effort: str, account: str) -> dict:
+def _ok_payload(
+    data: dict, *, role: str, effort: str, account: str, five_h_measured: bool | None = None,
+) -> dict:
+    """``five_h_measured`` is the selector's reading for the account that ran: False says the
+    accounts command reported no 5h window and the gate passed it on the 7d window alone. None is
+    a path with no selector reading (a resume, or the direct fallback tiers)."""
     model_used = _model_used(data)
     disclosure = _fallback_disclosure(model_used)
     result_text = data.get("result")
@@ -859,6 +864,7 @@ def _ok_payload(data: dict, *, role: str, effort: str, account: str) -> dict:
         "num_turns": data.get("num_turns"),
         "effort": effort,
         "account": account,
+        "five_h_measured": five_h_measured,
         "result": result_text,
         "fallback_disclosure": disclosure,
         "permission_denials": data.get("permission_denials"),
@@ -1266,7 +1272,10 @@ def consult(
             continue
         _record(payload, account)
         if payload["status"] == "ok":
-            return _ok_payload(payload["data"], role=role, effort=resolved_effort, account=account)
+            return _ok_payload(
+                payload["data"], role=role, effort=resolved_effort, account=account,
+                five_h_measured=cand.get("five_h_measured"),
+            )
         if confirmed:
             _apply_armed_stop(payload)
         payload["attempts_before_this"] = attempts
