@@ -457,6 +457,10 @@ cd node-fable-mcp
 python3 -m pytest tests/ -q
 ```
 
+The suite needs `pytest-xdist` and `pytest-timeout`. `pytest.ini` runs it on all
+cores and fails any test after 120 seconds; `-n 0` runs one process. Live tests
+spend real money, so run them with `-n 0` to keep the calls one at a time.
+
 All unit tests fake the command and the switcher — the suite never launches a real
 consultation and spends nothing. `tests/conftest.py` clears every `NODE_FABLE_*`
 variable and points the config file at a nonexistent path for each test, so the

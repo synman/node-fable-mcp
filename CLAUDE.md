@@ -130,7 +130,9 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
 
 `python3 -m pytest tests/ -q` — `tests/conftest.py` clears every `NODE_FABLE_*`
 variable and points the config file at a nonexistent path for each test, and the
-`fake_cli` fixture supplies neutral fake settings; there is no pyproject. Live
+`fake_cli` fixture supplies neutral fake settings; there is no pyproject.
+`pytest.ini` runs the suite in parallel (`pytest-xdist`, `pytest-timeout`); pass
+`-n 0` for a live run. Live
 write-guard proofs are `NODE_FABLE_LIVE=1`-gated (plus
 `NODE_FABLE_LIVE_CONFIG=<config file>`) and spend real money; the suite skips them
 by default (state both counts: passed AND skipped). `evals/verify_eval.py` spawns
