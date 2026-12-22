@@ -25,7 +25,7 @@ from pydantic import Field
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.0.1"
+__version__ = "2.0.2"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -60,10 +60,13 @@ def _server_build_sha() -> str | None:
     """
     try:
         git_dir = SERVICES_DIR.parent / ".git"
+        if git_dir.is_file():  # a linked worktree: the file names the real git directory
+            git_dir = git_dir.parent / git_dir.read_text().strip().removeprefix("gitdir: ")
         head = (git_dir / "HEAD").read_text().strip()
         if head.startswith("ref:"):
-            ref_path = git_dir / head.split(" ", 1)[1]
-            sha = ref_path.read_text().strip()
+            common = git_dir / "commondir"  # branch refs live in the main git directory
+            refs_dir = git_dir / common.read_text().strip() if common.is_file() else git_dir
+            sha = (refs_dir / head.split(" ", 1)[1]).read_text().strip()
         else:
             sha = head
         return sha[:12] or None

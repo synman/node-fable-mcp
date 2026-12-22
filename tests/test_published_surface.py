@@ -8,6 +8,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
     sys.path.insert(0, str(_SERVICES))
@@ -226,6 +228,28 @@ def test_json_payload_carries_server_build_sha():
 def test_json_never_overwrites_an_explicit_server_build():
     decoded = json.loads(ENTRY._json({"status": "ok", "server_build": "caller-set"}))
     assert decoded["server_build"] == "caller-set"
+
+
+@pytest.mark.parametrize("detached", [True, False], ids=["detached", "on-a-branch"])
+def test_server_build_sha_reads_a_linked_worktree(monkeypatch, tmp_path, detached):
+    """In a linked worktree ".git" is a file naming the real git directory, and a
+    branch ref lives in the common directory that one points back to."""
+    common = tmp_path / "repo.git"
+    git_dir = common / "worktrees" / "wt"
+    git_dir.mkdir(parents=True)
+    (git_dir / "commondir").write_text("../..\n")
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    if detached:
+        (git_dir / "HEAD").write_text(sha + "\n")
+    else:
+        (git_dir / "HEAD").write_text("ref: refs/heads/topic\n")
+        (common / "refs" / "heads").mkdir(parents=True)
+        (common / "refs" / "heads" / "topic").write_text(sha + "\n")
+    checkout = tmp_path / "wt"
+    checkout.mkdir()
+    (checkout / ".git").write_text(f"gitdir: {git_dir}\n")
+    monkeypatch.setattr(ENTRY, "SERVICES_DIR", checkout / "services")
+    assert ENTRY._server_build_sha() == sha[:12]
 
 
 def test_server_build_sha_survives_unreadable_checkout(monkeypatch, tmp_path):
