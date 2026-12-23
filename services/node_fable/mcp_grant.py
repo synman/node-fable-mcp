@@ -39,7 +39,9 @@ cross-check simply by never populating the field. The gap is still
 disclosed by name (``servers_tools_total_unavailable``), distinct from a
 positive, COMPUTED shortfall (``servers_incomplete_classification``), so a
 reader can tell "this row was never verified" from "this row was verified
-and found short." A ``servers_reached`` entry that is not a dict at all is
+and found short." A row without ``registrations_checked: true`` comes from a scan
+that could miss a tool, and is denied wholesale
+(``servers_scan_unverified``). A ``servers_reached`` entry that is not a dict at all is
 never handed to any of the above — it is skipped and named by index in
 ``servers_malformed`` before any attribute access is attempted on it, so a
 single corrupted row cannot raise out of this function and take the whole
@@ -212,6 +214,7 @@ def generate_grant(
     servers_malformed: list[str] = []
     servers_incomplete_classification: dict[str, int] = {}
     servers_tools_total_unavailable: list[str] = []
+    servers_scan_unverified: list[str] = []
     tools_granted = 0
     tools_denied = 0
 
@@ -286,6 +289,13 @@ def generate_grant(
         # by read_only_count + deny_names; only a POSITIVE shortfall
         # means an unnamed tool exists that this row never disclosed.
 
+        # A row from a scan that never looked for unreadable registrations may hide a tool
+        # it neither counted nor named. Denied until the census is measured again.
+        if row.get("registrations_checked") is not True:
+            deny.append(f"mcp__{name}")
+            servers_scan_unverified.append(name)
+            continue
+
         mcp_servers[name] = cfg
         servers_included.append(name)
         # Counted only once the server is actually connected (cfg present)
@@ -322,6 +332,7 @@ def generate_grant(
             sorted(servers_incomplete_classification.items())
         ),
         "servers_tools_total_unavailable": sorted(servers_tools_total_unavailable),
+        "servers_scan_unverified": sorted(servers_scan_unverified),
         "tools_read_only_granted": tools_granted,
         "tools_denied": tools_denied,
         "tools_denied_by_name": sorted(name_denied_set),

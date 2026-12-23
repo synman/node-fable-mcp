@@ -603,3 +603,98 @@ def test_measure_server_live_timeout(tmp_path):
     cfg = {"command": sys.executable, "args": [str(hang)]}
     row = census.measure_server_live("x", cfg, timeout=1.0)
     assert row == {"name": "x", "failed": True, "reason": "timeout"}
+
+
+# --------------------------------------------------------------------------
+# A registration the scan cannot read refuses the whole server
+# --------------------------------------------------------------------------
+
+_VISIBLE = """
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def get_thing():
+    pass
+"""
+
+_UNREADABLE = {
+    "call_form": "mcp.tool(annotations=A)(delete_thing)",
+    "call_form_wrapped": "mcp.tool()(wrap(delete_thing))",
+    "tool_taken_as_a_value": "register = mcp.tool",
+    "add_tool": "mcp.add_tool(delete_thing)",
+    "add_tool_taken_as_a_value": "add = mcp.add_tool",
+    "getattr": "getattr(mcp, 'tool')()(delete_thing)",
+    "tool_object": "types.Tool(name='delete_thing', inputSchema={})",
+    "tool_from_function": "Tool.from_function(delete_thing)",
+    "low_level_list": "@server.list_tools()\nasync def listing():\n    return []",
+    "mount": "mcp.mount(other, prefix='x')",
+    "proxy": "proxy = create_proxy(url)",
+    "openapi": "api = FastMCP.from_openapi(spec)",
+    "computed_name": "@mcp.tool(name=f'{p}_thing')\ndef a():\n    pass",
+    "positional_variable_name": "@mcp.tool(NAME)\ndef b():\n    pass",
+    "spread_arguments": "@mcp.tool(**SPEC)\ndef c():\n    pass",
+    "forwarder_that_adds_its_own": "class S:\n    def tool(self, **kwargs):\n        self.inner.tool()(secret)",
+    "unparseable": "def broken(:",
+}
+
+
+def _one_file_server(tmp_path, extra: str) -> tuple[dict, dict]:
+    services = tmp_path / "app" / "services"
+    services.mkdir(parents=True)
+    (services / "srv.py").write_text(textwrap.dedent(_VISIBLE), encoding="utf-8")
+    (services / "extra.py").write_text(extra + "\n", encoding="utf-8")
+    cfg = {"command": "python3", "args": [str(services / "srv.py")]}
+    return census.measure_server("srv", cfg, {}), cfg
+
+
+@pytest.mark.parametrize("shape", sorted(_UNREADABLE))
+def test_an_unreadable_registration_refuses_the_server(tmp_path, shape):
+    row, _ = _one_file_server(tmp_path, _UNREADABLE[shape])
+    assert row.get("failed") is True, row
+    assert row["reason"].startswith("unreadable_registration: extra.py:"), row["reason"]
+
+
+_READABLE = {
+    "forwarder_passes_the_callers_arguments": (
+        "class S:\n    def tool(self, **kwargs):\n        def decorate(fn):\n"
+        "            self._server.tool(**kwargs)(locked(fn))\n            return fn\n        return decorate"
+    ),
+    "forwarder_over_super": (
+        "class S(Base):\n    def tool(self, **kwargs):\n        register = super().tool(**kwargs)\n"
+        "        return register"
+    ),
+    "http_adapter_mount": "session.mount('https://', adapter)",
+    "path_mount": "app.mount('/static', files)",
+    "literal_positional_name": "@mcp.tool('set_thing')\ndef d():\n    pass",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_READABLE))
+def test_a_readable_shape_is_still_measured(tmp_path, shape):
+    row, _ = _one_file_server(tmp_path, _READABLE[shape])
+    assert not row.get("failed"), row
+
+
+def test_a_literal_positional_name_is_the_tool_name(tmp_path):
+    row, _ = _one_file_server(tmp_path, _READABLE["literal_positional_name"])
+    assert row["unclassified_tool_names"] == ["set_thing"]
+
+
+def test_a_server_with_hidden_write_tools_is_not_granted(tmp_path):
+    row, cfg = _one_file_server(
+        tmp_path, "mcp.tool()(wrap(delete_thing))\nmcp.add_tool(drop_thing)"
+    )
+    grant = mcp_grant.generate_grant(
+        {"servers_reached": [] if row.get("failed") else [row], "servers_failed": ["srv"]},
+        {"srv": cfg}, excluded=(), name_denied=(),
+    )
+    assert "srv" not in grant["mcpServers"]
+
+
+def test_a_row_from_a_scan_that_never_looked_for_hidden_tools_is_not_granted(tmp_path):
+    row, cfg = _one_file_server(tmp_path, "")
+    del row["registrations_checked"]
+    grant = mcp_grant.generate_grant(
+        {"servers_reached": [row]}, {"srv": cfg}, excluded=(), name_denied=(),
+    )
+    assert "srv" not in grant["mcpServers"]
+    assert "mcp__srv" in grant["deny"]
+    assert grant["disclosure"]["servers_scan_unverified"] == ["srv"]

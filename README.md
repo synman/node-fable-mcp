@@ -142,6 +142,21 @@ on stdout, a non-zero exit, a timeout, or a command that cannot start is a
 structured `missing_dependency` error. The command is read-only by contract: this
 server never asks it to switch, add or remove an account.
 
+### Tool census
+
+`python3 services/node-fable-census.py` reads each registered server's source and
+writes the file named by `mcp_census_path`. A consultation is granted only the
+servers in that file, and only their read-only tools.
+
+A server is refused, not granted, when its source registers a tool the scan cannot
+read. The receipt names the file and line. Shapes that refuse: `.tool` used
+anywhere but as a decorator (a `def tool(..., **kwargs)` wrapper that passes
+`**kwargs` on is allowed), `add_tool`, a tool object built in code, a hand-written
+`list_tools`, a proxied or mounted server, a tool name that is not a literal
+string, and a file that does not parse.
+
+A census written before version 2.0.3 grants nothing. Measure it again.
+
 ## Usage
 
 ### fable_headroom (spends no model money — check first)

@@ -502,14 +502,14 @@ def _seed_grant_files(monkeypatch, tmp_path):
             # wholesale (residual, SIGNIFICANT: mcp_grant.py 225-231), so
             # a row here without one would silently empty mcpServers and
             # these tests would stop proving what they say they prove.
-            {"name": "alpha-server", "tools_total": 3, "read_only": 3,
+            {"name": "alpha-server", "tools_total": 3, "registrations_checked": True, "read_only": 3,
              "write_tool_names": [], "unclassified_tool_names": []},
-            {"name": "ticketing-mcp", "tools_total": 3, "read_only": 1,
+            {"name": "ticketing-mcp", "tools_total": 3, "registrations_checked": True, "read_only": 1,
              "write_tool_names": ["incidents_create"],
              "unclassified_tool_names": ["batch_request"]},
             # present in census AND has a real config below, but on the
             # fixed exclusion list — must not leak into mcpServers.
-            {"name": "excluded-b", "tools_total": 1, "read_only": 0,
+            {"name": "excluded-b", "tools_total": 1, "registrations_checked": True, "read_only": 0,
              "write_tool_names": [],
              "unclassified_tool_names": ["health_check"]},
         ],
@@ -603,7 +603,7 @@ def _seed_leaky_server(monkeypatch, tmp_path, planted):
     registry_b = tmp_path / "registry-b.json"
     census_path.write_text(json.dumps({
         "servers_reached": [
-            {"name": "leaky-mcp", "read_only": 1, "tools_total": 1,
+            {"name": "leaky-mcp", "read_only": 1, "tools_total": 1, "registrations_checked": True,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],

@@ -68,10 +68,16 @@ MISS in this module (a scope this static reader cannot resolve -- a locally
 always fails toward unclassified, never toward a guessed read-only grant --
 the one direction that matters for safety.
 
+A registration this reader cannot READ refuses the whole server.
+Classification only covers the tools the scan can see; a tool it cannot see is
+neither denied by name nor counted in ``tools_total``, so it would be granted.
+``unreadable_registrations()`` names the shapes. A refused server is listed in
+``servers_failed`` with the file and line, and is never granted.
+
 Output shape matches exactly what ``mcp_grant.load_census()`` consumes:
 ``{"servers_reached": [{"name", "tools_total", "read_only", "write",
 "unclassified", "write_tool_names", "unclassified_tool_names", "method",
-"files_scanned"}, ...], "servers_failed": [...]}`` -- ``servers_failed`` is
+"registrations_checked", "files_scanned"}, ...], "servers_failed": [...]}`` -- ``servers_failed`` is
 kept a plain list[str] (mcp_grant.py sorts it directly) with a PARALLEL
 ``failure_reasons`` dict for per-server disclosure, so richer disclosure
 never breaks the schema mcp_grant.py already reads. ``measured_at``,
@@ -309,6 +315,107 @@ def _resolve_dict_like(
     return value if isinstance(value, dict) else None
 
 
+# Calls that register tools the decorator scan never sees.
+_REGISTERING_NAMES = {"add_tool", "add_tools"}
+_TOOL_CLASSES = {"Tool", "FunctionTool"}
+_COMPOSING_CALLS = {
+    "mount", "import_server", "add_provider", "as_proxy", "create_proxy", "from_openapi", "from_fastapi",
+}
+
+
+def _literal_str(node: ast.AST) -> Optional[str]:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _unreadable_decorator(dec: ast.AST) -> Optional[str]:
+    """Why a ``@x.tool(...)`` decorator does not say which tool it registers, or None."""
+    if not isinstance(dec, ast.Call):
+        return None
+    if len(dec.args) > 1 or (dec.args and _literal_str(dec.args[0]) is None):
+        return "a tool name that is not a literal string"
+    for kw in dec.keywords:
+        if kw.arg is None:
+            return "tool arguments spread from a variable"
+        if kw.arg == "name" and _literal_str(kw.value) is None:
+            return "a tool name that is not a literal string"
+    return None
+
+
+def _forwarded_registrations(tree: ast.Module) -> set[int]:
+    """The ``.tool`` references inside a ``def tool(..., **kwargs)`` that pass the caller's own
+    arguments straight on: a wrapper server's ``@x.tool(...)``, which the scan reads at the
+    decorator."""
+    found: set[int] = set()
+    for fn in ast.walk(tree):
+        if not (isinstance(fn, ast.FunctionDef) and fn.name == "tool" and fn.args.kwarg):
+            continue
+        for node in ast.walk(fn):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "tool"
+                and not node.args
+                and len(node.keywords) == 1
+                and node.keywords[0].arg is None
+                and isinstance(node.keywords[0].value, ast.Name)
+                and node.keywords[0].value.id == fn.args.kwarg.arg
+            ):
+                found.add(id(node.func))
+    return found
+
+
+def _unreadable_node(node: ast.AST, readable: set[int]) -> Optional[str]:
+    name = _call_func_name(node)
+    if name in _REGISTERING_NAMES and isinstance(getattr(node, "ctx", None), ast.Load):
+        return f"'{name}'"
+    if isinstance(node, ast.Attribute) and name == "tool":
+        if isinstance(node.ctx, ast.Load) and id(node) not in readable:
+            return "'.tool' used outside a decorator"
+        return None
+    if not isinstance(node, ast.Call):
+        return None
+    called = _call_func_name(node.func)
+    if called == "getattr" and len(node.args) > 1 and _literal_str(node.args[1]) in {"tool", *_REGISTERING_NAMES}:
+        return "a registration fetched with getattr"
+    owner = _call_func_name(node.func.value) if isinstance(node.func, ast.Attribute) else None
+    if called in _TOOL_CLASSES or (called == "from_function" and owner in _TOOL_CLASSES):
+        return "a tool object built in code"
+    if called in _COMPOSING_CALLS:
+        first = _literal_str(node.args[0]) if node.args else None
+        # An HTTP client or web app mounts a URL or a path; a server is never named that way.
+        if not (called == "mount" and first is not None and first.startswith(("/", "http://", "https://"))):
+            return f"'{called}' adds tools from another source"
+    return None
+
+
+def unreadable_registrations(path: Path) -> list[str]:
+    """``["file:line reason", ...]`` for every place this file registers a tool in a way
+    ``classify_file`` cannot read, including a file that does not parse."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
+        return [f"{path.name}:{getattr(exc, 'lineno', None) or 0} a file that cannot be parsed"]
+    readable = _forwarded_registrations(tree)
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dec in node.decorator_list:
+            target = dec.func if isinstance(dec, ast.Call) else dec
+            if _call_func_name(target) == "list_tools":
+                found.append((dec.lineno, "a hand-written tool list"))
+            if _decorator_is_tool(dec):
+                readable.add(id(target))
+                reason = _unreadable_decorator(dec)
+                if reason:
+                    found.append((dec.lineno, reason))
+    for node in ast.walk(tree):
+        reason = _unreadable_node(node, readable)
+        if reason:
+            found.append((node.lineno, reason))
+    return [f"{path.name}:{line} {reason}" for line, reason in sorted(set(found))]
+
+
 def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
     """[(tool_name, readOnlyHint), ...] for every ``@<obj>.tool(...)``
     decorated function found ANYWHERE in the file (``ast.walk``, not just
@@ -334,7 +441,8 @@ def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
         if not tool_decs:
             continue
         dec = tool_decs[0]
-        name = _decorator_name_kwarg(dec) or node.name
+        positional = _literal_str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
+        name = _decorator_name_kwarg(dec) or positional or node.name
         ann_node = _decorator_annotations_kwarg(dec)
         resolved = _resolve_dict_like(ann_node, assigns, frozenset())
         hint = resolved.get("readOnlyHint") if isinstance(resolved, dict) else None
@@ -398,6 +506,10 @@ def measure_server(name: str, cfg: dict, registry: dict[str, Path]) -> dict:
     if root is None or not root.is_dir():
         return {"name": name, "failed": True, "reason": "no_local_source_resolved"}
     files = list(_iter_python_files(root))
+    unreadable = [hit for f in files for hit in unreadable_registrations(f)]
+    if unreadable:
+        more = f" (+{len(unreadable) - 1} more)" if len(unreadable) > 1 else ""
+        return {"name": name, "failed": True, "reason": f"unreadable_registration: {unreadable[0]}{more}"}
     by_name: dict[str, Optional[bool]] = {}
     conflicting: set[str] = set()
     for f in files:
@@ -420,6 +532,7 @@ def measure_server(name: str, cfg: dict, registry: dict[str, Path]) -> dict:
         "write_tool_names": write_names,
         "unclassified_tool_names": unclassified_names,
         "method": "source_read",
+        "registrations_checked": True,
         "source_kind": source_kind_for(cfg),
         "files_scanned": len(files),
         "source_root": str(root),
@@ -514,6 +627,7 @@ def measure_server_live(name: str, cfg: dict, timeout: float = 20.0) -> dict:
         "write_tool_names": sorted(set(write_names)),
         "unclassified_tool_names": sorted(set(unclassified_names)),
         "method": "tools_list",
+        "registrations_checked": True,  # the server's own list: nothing is hidden from it
         # Always local_stdio: the guard at the top of this function already
         # refused any cfg whose type is not None/"stdio" before spawning --
         # a tools_list row is never reached for a remote registration.
