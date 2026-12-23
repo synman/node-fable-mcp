@@ -45,35 +45,18 @@ def _err_class(fn, *a, **k) -> str:
 
 def _tool_surface() -> dict:
     """Spawn the real server over stdio, initialize, tools/list."""
-    import json
     import subprocess
+
+    from node_fable import census
 
     proc = subprocess.Popen(
         [sys.executable, os.path.join(_REPO, "services", "node-fable-mcp.py")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True,
     )
     try:
-        msgs = [
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "eval-verify", "version": "0"}}},
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        ]
-        out, _ = proc.communicate(
-            "\n".join(json.dumps(m) for m in msgs) + "\n", timeout=30)
-        tools = {}
-        for line in out.splitlines():
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                continue
-            if obj.get("id") == 2:
-                for t in obj["result"]["tools"]:
-                    tools[t["name"]] = t
-        return tools
+        # holds stdin open until the list arrives; mcp 2.x drops it otherwise
+        return {t["name"]: t for t in census._list_tools(proc, 30) or []}
     finally:
         if proc.poll() is None:
             proc.kill()
