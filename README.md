@@ -33,7 +33,7 @@ the launch path above, never eligibility.
 
 ## Prerequisites
 
-- **Python 3.12+** with the `mcp` package (for example in a virtualenv).
+- **Python 3.12+** with the `mcp` package, 1.26 or a 2.x (for example in a virtualenv).
 - **A consultation command** that takes the arguments your templates build and
   reads the brief on stdin. Set `command` (direct launch) and, when accounts are
   switched, `switcher_command` (a template with an `{account}` token).
@@ -409,6 +409,7 @@ node-fable-mcp/
 ├── services/
 │   ├── node-fable-mcp.py        # FastMCP stdio entry — the two tools
 │   ├── node-fable-census.py     # CLI that measures the per-server tool census
+│   ├── fable_sdk.py             # the names that differ between mcp 1.x and 2.x
 │   └── node_fable/
 │       ├── __init__.py
 │       ├── settings.py          # environment, config file, neutral default (leaf module)
@@ -470,7 +471,10 @@ the billing and loses the result. The session id survives in the call state, so
 the consultation can be resumed. `SIGKILL` of the server is the one case nothing
 in it can catch.
 
-Use any Python 3.12+ interpreter with `mcp` installed as the command.
+While a consultation runs, the server sends a progress notice every 60 seconds to a
+client that asked for progress, so an idle limit on the call does not end it.
+
+Use any Python 3.12+ interpreter with `mcp` 1.26 or a 2.x installed as the command.
 
 ## Tests
 

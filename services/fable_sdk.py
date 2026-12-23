@@ -1,0 +1,29 @@
+"""The MCP SDK names that differ between mcp 1.x and 2.x. Only the server imports this."""
+
+from __future__ import annotations
+
+import logging
+
+try:
+    from mcp.server.fastmcp import Context, FastMCP
+
+    MCP_MAJOR = 1
+except ImportError:
+    from mcp.server.mcpserver import Context
+    from mcp.server.mcpserver import MCPServer as FastMCP
+
+    MCP_MAJOR = 2
+
+
+def build_server(name: str, instructions: str, version: str) -> FastMCP:
+    if MCP_MAJOR == 1:
+        server = FastMCP(name, instructions=instructions)
+        server._mcp_server.version = version
+        return server
+    # 2.x logs a refused call at INFO, text and all
+    logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
+    return FastMCP(name, instructions=instructions, version=version)
+
+
+def low_level(server: FastMCP):
+    return server._mcp_server if MCP_MAJOR == 1 else server._lowlevel_server

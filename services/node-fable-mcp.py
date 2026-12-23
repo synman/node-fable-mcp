@@ -22,15 +22,16 @@ if str(SERVICES_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICES_DIR))
 
 import anyio
-from mcp.server.fastmcp import FastMCP
 from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+import fable_sdk as sdk
+from fable_sdk import Context
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.0.8"
+__version__ = "2.1.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -39,8 +40,9 @@ Tools: `fable_consult` runs one role-framed consultation (adversarial_review, re
 Briefs travel on stdin, never argv. A secret found in a brief refuses the call outright.
 """
 
-mcp = FastMCP("node-fable-mcp", instructions=INSTRUCTIONS)
-mcp._mcp_server.version = __version__
+mcp = sdk.build_server("node-fable-mcp", INSTRUCTIONS, __version__)
+
+PROGRESS_EVERY_S = 60.0  # far inside a client's limit on a silent stdio call
 
 
 def _server_build_sha() -> str | None:
@@ -85,6 +87,18 @@ _SERVER_BUILD_SHA = _server_build_sha()
 def _json(payload: dict) -> str:
     payload.setdefault("server_build", _SERVER_BUILD_SHA)
     return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+async def _keep_reporting(ctx: Context) -> None:
+    """Send progress while a consultation runs: a client may drop a stdio call that
+    stays silent. The SDK sends nothing when the caller asked for no progress."""
+    started = anyio.current_time()
+    try:
+        while True:
+            await anyio.sleep(PROGRESS_EVERY_S)
+            await ctx.report_progress(anyio.current_time() - started, message="consultation running")
+    except Exception as exc:  # a failed report never takes the consultation down
+        print(f"node-fable-mcp: progress stopped ({type(exc).__name__})", file=sys.stderr)
 
 
 @mcp.tool(
@@ -147,6 +161,7 @@ async def fable_consult(
         "When True, applies simple hostname/IP aliasing to the brief before sending. "
         "Default False."
     ))] = False,
+    ctx: Context = None,  # filled by the SDK, never in the input schema
 ) -> str:
     """Run a one-shot headless Fable consultation under a selected account.
 
@@ -210,10 +225,15 @@ async def fable_consult(
 
     # Off the event loop, so a cancel and a closed stdin are still read while it runs.
     try:
-        return await anyio.to_thread.run_sync(consult, abandon_on_cancel=True)
+        async with anyio.create_task_group() as beat:
+            if ctx is not None:
+                beat.start_soon(_keep_reporting, ctx)
+            result = await anyio.to_thread.run_sync(consult, abandon_on_cancel=True)
+            beat.cancel_scope.cancel()
     except anyio.get_cancelled_exc_class():
         runner.cancel(call)
         raise
+    return result
 
 
 @mcp.tool(
@@ -300,7 +320,8 @@ async def _serve() -> None:
             runner.shutdown()
 
     async with stdio_server(stdin=lines()) as (read, write):
-        await mcp._mcp_server.run(read, write, mcp._mcp_server.create_initialization_options())
+        server = sdk.low_level(mcp)
+        await server.run(read, write, server.create_initialization_options())
 
 
 def main() -> None:

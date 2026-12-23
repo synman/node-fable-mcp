@@ -1,2 +1,2 @@
 # Carries the MCP SDK version bound only; not a full dependency list.
-mcp<2
+mcp>=1.26,<3
