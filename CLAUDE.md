@@ -144,11 +144,16 @@ scratch `HOME`.
 
 ## Client integration
 
+A consultation is killed with the call that launched it and with the server: on
+cancel, on a closed stdin, and on `SIGINT`, `SIGTERM` or `SIGHUP`
+(`runner.cancel`, `runner.shutdown`, `tests/test_child_lifetime.py`). The signal
+and stdin paths send `SIGKILL` at once, because a client that ends a session
+signals the server and kills it well under half a second later. A killed client
+sends no signal, only a closed stdin, which is why `_serve` watches for it.
+`fable_consult` runs in a worker thread so both are read while it waits.
+
 Some MCP clients move a slow tool call to a background task after about two minutes
-and deliver the result later. The real hazard: the notification is lost if the
-calling session exits before the subprocess finishes, since only the subprocess
-survives, not the background-task handle. Other MCP clients may lack that and simply
-time the call out client-side while the subprocess keeps running and billing — for
-those, the client's own tool timeout (set in the client's launch environment, not
-this server's env block) should exceed `timeout_s`. Either way, `timeout_s` is the
-actual kill — see README.md's Registration section for the full detail.
+and deliver the result later. Ending the session before then stops the
+consultation. Other clients time the call out, which cancels it; their tool
+timeout (set in the client's launch environment, not this server's env block)
+should exceed `timeout_s`. See README.md's Registration section.

@@ -122,6 +122,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import tempfile
 import time
 import uuid
@@ -571,12 +572,57 @@ def _minimal_env() -> dict[str, str]:
     return config.child_env()
 
 
+class Call:
+    """One tool call's handle on whatever it launches, so the call can be stopped
+    from a thread other than the one waiting on it."""
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+
+# Every consultation now running, with the call that launched it. The lock covers
+# launch-and-register as one step, so a stop never misses a child being started.
+# Reentrant because a signal handler can interrupt the thread that holds it.
+_CHILD_LOCK = threading.RLock()
+_LIVE: dict[subprocess.Popen, "Call | None"] = {}
+_shutting_down = False
+_current = threading.local()
+
+
+def bind(call: Call | None) -> None:
+    """Attribute whatever this thread launches from now on to ``call``."""
+    _current.call = call
+
+
+def cancel(call: Call) -> None:
+    """Stop what ``call`` launched and let it launch nothing more."""
+    with _CHILD_LOCK:
+        call.cancelled = True
+        procs = [p for p, owner in _LIVE.items() if owner is call]
+    for proc in procs:
+        _kill_process_group(proc)
+
+
+def shutdown() -> None:
+    """The server is going away: kill every consultation at once and launch nothing
+    more. No grace period, because a client that ends a session kills the server
+    well under half a second after its first signal."""
+    global _shutting_down
+    with _CHILD_LOCK:
+        _shutting_down = True
+        for proc in list(_LIVE):
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+
+
 def _kill_process_group(proc: subprocess.Popen) -> None:
     """SIGTERM the whole group, grace, then SIGKILL. Never raises."""
-    try:
-        pgid = os.getpgid(proc.pid)
-    except (ProcessLookupError, PermissionError):
-        return
+    if proc.returncode is not None:
+        return  # reaped: its id may already name something else
+    pgid = proc.pid  # start_new_session makes the child its own group leader
     try:
         os.killpg(pgid, signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
@@ -602,31 +648,40 @@ def _kill_process_group(proc: subprocess.Popen) -> None:
 def _spawn(argv: list[str], brief: str, cwd: str, timeout: float) -> tuple[int, str, str, bool]:
     """Launch the consultation subprocess. Returns (rc, stdout, stderr,
     timed_out). The finally block guarantees the process GROUP is dead on
-    every exit path — timeout, cancellation, or any exception — because an
-    orphaned Fable call keeps billing real dollars."""
+    every exit path — timeout or any exception. Stopping it from outside this
+    thread is ``cancel()`` and ``shutdown()``, because an orphaned Fable call
+    keeps billing real dollars."""
+    call = getattr(_current, "call", None)
     proc = None
     try:
-        try:
-            proc = subprocess.Popen(
-                argv,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                cwd=cwd,
-                env=_minimal_env(),
-                start_new_session=True,
-                text=True,
-            )
-        except OSError as exc:
-            return 127, "", f"failed to launch the consultation command: {exc}", False
+        with _CHILD_LOCK:
+            if _shutting_down or (call is not None and call.cancelled):
+                return -1, "", "cancelled before launch", False
+            try:
+                proc = subprocess.Popen(
+                    argv,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    cwd=cwd,
+                    env=_minimal_env(),
+                    start_new_session=True,
+                    text=True,
+                )
+            except OSError as exc:
+                return 127, "", f"failed to launch the consultation command: {exc}", False
+            _LIVE[proc] = call
         try:
             stdout, stderr = proc.communicate(input=brief, timeout=timeout)
             return proc.returncode, stdout, stderr, False
         except subprocess.TimeoutExpired:
             return -1, "", f"timeout after {timeout}s", True
     finally:
-        if proc is not None and proc.poll() is None:
-            _kill_process_group(proc)
+        if proc is not None:
+            if proc.poll() is None:
+                _kill_process_group(proc)
+            with _CHILD_LOCK:
+                _LIVE.pop(proc, None)
 
 
 _RATE_LIMIT_RE = re.compile(

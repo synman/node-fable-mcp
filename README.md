@@ -452,22 +452,21 @@ Put the settings in that config file (or in the `env` block); nothing in the
 repository supplies them.
 
 Some MCP clients move a tool call that is still running after about two minutes
-to a background task and deliver the result later. **The one real hazard: the
-result is lost if the calling session exits (or is killed) before the
-notification arrives** — the background task does not survive the session, only
-the subprocess being consulted does. Keep the session alive until the notification
-lands, or spend the wait some other way and check back.
+to a background task and deliver the result later. Keep the session alive until
+the result lands: ending it stops the consultation.
 
-**Other MCP clients may not background a slow call at all**, and will
-simply time the call out and report a client-side failure while the
-subprocess keeps running and billing. For those, raise the client's own tool
-timeout (set in the CLIENT's launch environment or configuration, NOT in the server
-env block above — putting it there does nothing) above `timeout_s`.
+Other MCP clients may instead time the call out, which cancels it. For those,
+raise the client's own tool timeout (set in the CLIENT's launch environment or
+configuration, NOT in the server env block above, where it does nothing) above
+`timeout_s`.
 
-Either way, `timeout_s` (default 3600s) is what actually kills
-the subprocess's process group — the server, never the client, owns that
-kill. A client ceiling below it just means the CLIENT gives up first while
-the consultation keeps running unattended.
+A consultation never outlives its server or its call. Its whole process group is
+killed when `timeout_s` (default 3600s) expires, when the client cancels the call,
+when the server's stdin closes, and when the server gets `SIGINT`, `SIGTERM` or
+`SIGHUP`. So a client that gives up and cancels, or that ends the session, stops
+the billing and loses the result. The session id survives in the call state, so
+the consultation can be resumed. `SIGKILL` of the server is the one case nothing
+in it can catch.
 
 Use any Python 3.12+ interpreter with `mcp` installed as the command.
 

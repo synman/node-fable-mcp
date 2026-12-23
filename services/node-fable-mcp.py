@@ -10,7 +10,10 @@ depends on the machine is a setting (see the README's settings table).
 from __future__ import annotations
 
 import json
+import os
+import signal
 import sys
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Annotated
 
@@ -18,14 +21,16 @@ SERVICES_DIR = Path(__file__).resolve().parent
 if str(SERVICES_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICES_DIR))
 
+import anyio
 from mcp.server.fastmcp import FastMCP
+from mcp.server.stdio import stdio_server
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.0.5"
+__version__ = "2.0.6"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -91,7 +96,7 @@ def _json(payload: dict) -> str:
         openWorldHint=True,
     )
 )
-def fable_consult(
+async def fable_consult(
     role: Annotated[str, Field(description=(
         "One of adversarial_review, review_diff, plan, diagnose, implement. Sets the "
         "system prompt and the effort default; no role is structurally barred from "
@@ -172,30 +177,43 @@ def fable_consult(
         pre-launch refusal (secret_refused, forbidden_path, self_review) has no
         failure_class and carries error_class instead; branch on that field.
     """
-    try:
-        return _json(
-            runner.consult(
-                role=role,
-                brief=brief,
-                material=material,
-                confirmed=confirmed,
-                session_id=session_id,
-                model=model,
-                effort=effort,
-                scope=scope,
-                target_repo=target_repo,
-                git_write_override=git_write_override,
-                alias_internal_names=alias_internal_names,
+    call = runner.Call()
+
+    def consult() -> str:
+        runner.bind(call)
+        try:
+            return _json(
+                runner.consult(
+                    role=role,
+                    brief=brief,
+                    material=material,
+                    confirmed=confirmed,
+                    session_id=session_id,
+                    model=model,
+                    effort=effort,
+                    scope=scope,
+                    target_repo=target_repo,
+                    git_write_override=git_write_override,
+                    alias_internal_names=alias_internal_names,
+                )
             )
-        )
-    except FableError as exc:
-        return _json(exc.payload())
-    except Exception as exc:  # fail closed, structured — never a raw traceback wall
-        return _json({
-            "status": "error",
-            "error_class": "internal_error",
-            "message": f"{type(exc).__name__}: {exc}",
-        })
+        except FableError as exc:
+            return _json(exc.payload())
+        except Exception as exc:  # fail closed, structured — never a raw traceback wall
+            return _json({
+                "status": "error",
+                "error_class": "internal_error",
+                "message": f"{type(exc).__name__}: {exc}",
+            })
+        finally:
+            runner.bind(None)
+
+    # Off the event loop, so a cancel and a closed stdin are still read while it runs.
+    try:
+        return await anyio.to_thread.run_sync(consult, abandon_on_cancel=True)
+    except anyio.get_cancelled_exc_class():
+        runner.cancel(call)
+        raise
 
 
 @mcp.tool(
@@ -263,5 +281,34 @@ def fable_headroom() -> str:
         })
 
 
+def _stop_on_signal(signum, _frame) -> None:
+    """Take the consultations down first, then die of the signal as before."""
+    runner.shutdown()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+async def _serve() -> None:
+    """``mcp.run()`` for stdio, plus the one thing it does not say: that stdin closed.
+    A killed client sends no signal, and not every SDK version cancels on close."""
+
+    async def lines():
+        try:
+            async for line in anyio.wrap_file(TextIOWrapper(sys.stdin.buffer, encoding="utf-8")):
+                yield line
+        finally:
+            runner.shutdown()
+
+    async with stdio_server(stdin=lines()) as (read, write):
+        await mcp._mcp_server.run(read, write, mcp._mcp_server.create_initialization_options())
+
+
+def main() -> None:
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _stop_on_signal)
+    anyio.run(_serve)
+
+
 if __name__ == "__main__":
-    mcp.run()
+    main()

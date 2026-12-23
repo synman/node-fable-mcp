@@ -103,12 +103,13 @@ def _is_tool_decorator(node: ast.expr) -> bool:
     return isinstance(call, ast.Attribute) and call.attr == "tool"
 
 
-def _tool_functions() -> dict[str, ast.FunctionDef]:
+def _tool_functions() -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     tree = ast.parse(SERVER_PATH.read_text(encoding="utf-8"))
     return {
         fn.name: fn
         for fn in tree.body
-        if isinstance(fn, ast.FunctionDef) and any(_is_tool_decorator(d) for d in fn.decorator_list)
+        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(_is_tool_decorator(d) for d in fn.decorator_list)
     }
 
 

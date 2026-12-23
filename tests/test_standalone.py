@@ -32,7 +32,7 @@ THIS = Path(__file__).resolve()
 
 # Third-party import names, by where they are used. The server needs the MCP SDK and its
 # validation library; the tests also need pytest.
-SERVICES_THIRD_PARTY = {"mcp", "pydantic"}
+SERVICES_THIRD_PARTY = {"mcp", "pydantic", "anyio"}
 TESTS_THIRD_PARTY = SERVICES_THIRD_PARTY | {"pytest"}
 
 # This app's own words: its name, its package and its domain word. Exact strings, blanked
