@@ -1000,41 +1000,42 @@ def _attempt(
     if not session_id:
         store.record_pending(mint_id, role=role, account=account)
     lock_path = config.locks_dir() / f"{_email_slug(account)}.lock"
-    scratch = _scratch_dir_for(mint_id)
-    try:
-        prompt_file = os.path.join(scratch, "system-prompt.md")
-        with open(prompt_file, "w", encoding="utf-8") as fh:
-            fh.write(system_prompt)
-        argv_kwargs = dict(
-            model=model,
-            effort=effort,
-            budget_usd=config.max_budget_usd(),
-            confirmed=confirmed,
-            add_dirs=add_dirs,
-            system_prompt_file=prompt_file,
-            session_id=session_id,
-            mint_session_id=None if session_id else mint_id,
-            git_write_override=git_write_override,
-        )
-        argv = (
-            build_direct_argv(**argv_kwargs)
-            if direct
-            else build_argv(account=account, **argv_kwargs)
-        )
-        # Per-account file lock held for the subprocess duration: two server
-        # processes (one per CC session) must not run concurrent
-        # consultations on the same account.
-        with open(lock_path, "w", encoding="utf-8") as lock_fh:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+    # Per-account file lock held from before the scratch folder is made until after
+    # it is removed: two server processes (one per CC session) must not run
+    # concurrent consultations on the same account, and two resumes of one session
+    # share one folder, which the later one would otherwise empty under the first.
+    with open(lock_path, "w", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            scratch = _scratch_dir_for(mint_id)
             try:
+                prompt_file = os.path.join(scratch, "system-prompt.md")
+                with open(prompt_file, "w", encoding="utf-8") as fh:
+                    fh.write(system_prompt)
+                argv_kwargs = dict(
+                    model=model,
+                    effort=effort,
+                    budget_usd=config.max_budget_usd(),
+                    confirmed=confirmed,
+                    add_dirs=add_dirs,
+                    system_prompt_file=prompt_file,
+                    session_id=session_id,
+                    mint_session_id=None if session_id else mint_id,
+                    git_write_override=git_write_override,
+                )
+                argv = (
+                    build_direct_argv(**argv_kwargs)
+                    if direct
+                    else build_argv(account=account, **argv_kwargs)
+                )
                 rc, out, err, timed_out = _spawn(argv, brief, scratch, config.timeout_s())
+                return classify(
+                    rc, out, err, timed_out, account=account, model=model, session_id=mint_id,
+                )
             finally:
-                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-        return classify(
-            rc, out, err, timed_out, account=account, model=model, session_id=mint_id,
-        )
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+                shutil.rmtree(scratch, ignore_errors=True)
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
 
 def consult(

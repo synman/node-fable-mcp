@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
+import types
 from pathlib import Path
 
 import pytest
@@ -744,3 +746,47 @@ def test_the_default_model_launches_through_the_switcher_template(env, fake_cli,
     assert out["account"] == "a@example.com"
     assert Path(str(script) + ".account").read_text() == "a@example.com"
     assert out["fallback_disclosure"] is None
+
+
+def test_two_resumes_of_one_session_do_not_delete_each_others_scratch_folder(env, monkeypatch):
+    """A second resume made and removed the session's folder before it took the account lock, so
+    the running call lost its working directory and the second failed to launch."""
+    _wire(monkeypatch, SpawnRecorder([(-1, "", "timeout", True)]), rows=("a@example.com",))
+    sid = runner.consult(role="plan", brief="plan it")["session_id"]
+
+    second_is_waiting = threading.Event()
+    real_flock = runner.fcntl.flock
+    lockers: set[int] = set()
+
+    def flock(fd, op):
+        if op == runner.fcntl.LOCK_EX:
+            lockers.add(threading.get_ident())
+            if len(lockers) == 2:
+                second_is_waiting.set()
+        return real_flock(fd, op)
+
+    monkeypatch.setattr(runner, "fcntl", types.SimpleNamespace(
+        flock=flock, LOCK_EX=runner.fcntl.LOCK_EX, LOCK_UN=runner.fcntl.LOCK_UN,
+    ))
+    survived: list[bool] = []
+    results: list[dict] = []
+
+    def spawn(argv, brief, cwd, timeout):
+        if brief == "first":
+            marker = Path(cwd) / "still-running"
+            marker.write_text("x", encoding="utf-8")
+            second.start()
+            assert second_is_waiting.wait(10), "the second resume never reached the lock"
+            survived.append(marker.exists())
+        return 0, _ok_stdout(), "", False
+
+    def resume(brief):
+        results.append(runner.consult(role="plan", brief=brief, session_id=sid))
+
+    second = threading.Thread(target=resume, args=("second",))
+    monkeypatch.setattr(runner, "_spawn", spawn)
+    resume("first")
+    second.join(10)
+
+    assert survived == [True]
+    assert [r["status"] for r in results] == ["ok", "ok"]
