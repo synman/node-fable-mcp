@@ -38,6 +38,7 @@ import re
 from pathlib import Path
 
 import pytest
+import sdk_names
 
 SERVER_PATH = Path(__file__).resolve().parent.parent / "services" / "node-fable-mcp.py"
 _spec = importlib.util.spec_from_file_location("nfm_conformity_server", str(SERVER_PATH))
@@ -136,18 +137,18 @@ def violations(tools, instructions, prior=PRIOR, expected=EXPECTED_TOOLS, guarde
         found["1_count"].append(len(tools))
     for tool in tools:
         ann = tool.annotations
-        if ann is None or not (ann.title or "").strip() or ann.readOnlyHint is None:
+        if ann is None or not (ann.title or "").strip() or sdk_names.hint(ann, "readOnlyHint") is None:
             found["2_title_and_readonly_present"].append(tool.name)
         want = {**prior.get(tool.name, {}), **corrections.get(tool.name, {})}
         for key, value in want.items():
-            live = getattr(ann, key, None) if ann is not None else None
+            live = sdk_names.hint(ann, key) if ann is not None else None
             # An absent title or readOnlyHint is rule 2's finding; rule 3 judges the rest.
             if live is None and key in RULE_2_OWNS:
                 continue
             if live != value:
                 found["3_prior_unchanged"].append((tool.name, key))
-        props = tool.inputSchema.get("properties", {})
-        if (tool.name in guarded or GUARD in props) and not (ann is not None and ann.readOnlyHint is False):
+        props = sdk_names.schema(tool).get("properties", {})
+        if (tool.name in guarded or GUARD in props) and not (ann is not None and sdk_names.hint(ann, "readOnlyHint") is False):
             found["4_guarded_is_write"].append(tool.name)
         if len(tool.description or "") > MAX_DESCRIPTION:
             found["5_description_cap"].append(tool.name)
@@ -176,7 +177,7 @@ def test_scan_surface_is_not_vacuous():
     """The body scan found every live tool and the rules saw parameters."""
     live = {t.name for t in live_tools()}
     assert set(_tool_functions()) == live
-    assert sum(len(t.inputSchema.get("properties", {})) for t in live_tools()) > 0
+    assert sum(len(sdk_names.schema(t).get("properties", {})) for t in live_tools()) > 0
 
 
 def test_guard_set_is_the_expected_one():
@@ -190,7 +191,7 @@ def test_guard_set_is_the_expected_one():
     pin only.
     """
     from_body = body_guarded_tools()
-    from_schema = {t.name for t in live_tools() if GUARD in t.inputSchema.get("properties", {})}
+    from_schema = {t.name for t in live_tools() if GUARD in sdk_names.schema(t).get("properties", {})}
     assert from_body
     assert from_body == from_schema
     assert from_body == EXPECTED_GUARDED
@@ -230,17 +231,17 @@ def _no_annotations(tools, instructions):
 
 
 def _missing_readonly(tools, instructions):
-    _tool(tools, "fable_headroom").annotations.readOnlyHint = None
+    sdk_names.set_hint(_tool(tools, "fable_headroom").annotations, "readOnlyHint", None)
     return tools, instructions
 
 
 def _idempotent_flip(tools, instructions):
-    _tool(tools, "fable_headroom").annotations.idempotentHint = False
+    sdk_names.set_hint(_tool(tools, "fable_headroom").annotations, "idempotentHint", False)
     return tools, instructions
 
 
 def _destructive_dropped(tools, instructions):
-    _tool(tools, "fable_consult").annotations.destructiveHint = None
+    sdk_names.set_hint(_tool(tools, "fable_consult").annotations, "destructiveHint", None)
     return tools, instructions
 
 
@@ -250,7 +251,7 @@ def _title_changed(tools, instructions):
 
 
 def _guarded_read_only(tools, instructions):
-    _tool(tools, "fable_consult").annotations.readOnlyHint = True
+    sdk_names.set_hint(_tool(tools, "fable_consult").annotations, "readOnlyHint", True)
     return tools, instructions
 
 
@@ -260,12 +261,12 @@ def _long_description(tools, instructions):
 
 
 def _param_description_deleted(tools, instructions):
-    del _tool(tools, "fable_consult").inputSchema["properties"]["role"]["description"]
+    del sdk_names.schema(_tool(tools, "fable_consult"))["properties"]["role"]["description"]
     return tools, instructions
 
 
 def _param_description_blank(tools, instructions):
-    _tool(tools, "fable_consult").inputSchema["properties"]["brief"]["description"] = "   "
+    sdk_names.schema(_tool(tools, "fable_consult"))["properties"]["brief"]["description"] = "   "
     return tools, instructions
 
 
@@ -274,13 +275,13 @@ def _long_instructions(tools, instructions):
 
 
 def _long_property_name(tools, instructions):
-    props = _tool(tools, "fable_consult").inputSchema["properties"]
+    props = sdk_names.schema(_tool(tools, "fable_consult"))["properties"]
     props["n" * 65] = props.pop("scope")
     return tools, instructions
 
 
 def _bad_property_char(tools, instructions):
-    props = _tool(tools, "fable_consult").inputSchema["properties"]
+    props = sdk_names.schema(_tool(tools, "fable_consult"))["properties"]
     props["bad name"] = props.pop("scope")
     return tools, instructions
 
@@ -350,6 +351,6 @@ def test_cap_boundary_is_inclusive():
 
 def test_property_name_boundary_is_inclusive():
     tools = [t.model_copy(deep=True) for t in live_tools()]
-    props = _tool(tools, "fable_consult").inputSchema["properties"]
+    props = sdk_names.schema(_tool(tools, "fable_consult"))["properties"]
     props["n" * 64] = props.pop("scope")
     assert violations(tools, mcp.instructions) == {}

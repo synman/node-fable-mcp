@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -9,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import sdk_names
 
 _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
@@ -45,6 +47,21 @@ def _reference_text() -> str:
 def test_exactly_two_tools_registered():
     names = sorted(t.name for t in ENTRY.mcp._tool_manager.list_tools())
     assert names == ["fable_consult", "fable_headroom"]
+
+
+def test_the_package_imports_no_mcp_sdk():
+    """Other programs import ``node_fable`` in process, on either SDK major."""
+    sources = (_SERVICES / "node_fable").rglob("*.py")
+    nodes = [n for p in sources for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))]
+    names = [a.name for n in nodes if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module for n in nodes if isinstance(n, ast.ImportFrom) and not n.level]
+    assert "json" in names, "the scan read no import"
+    assert [name for name in names if name.split(".")[0] == "mcp"] == []
+
+
+def test_the_sdk_shim_raises_when_neither_name_exists():
+    with pytest.raises(AttributeError, match="neither"):
+        sdk_names.low_level(object())
 
 
 def test_fable_consult_reference_names_all_13_pitfalls():
@@ -174,25 +191,25 @@ def test_fable_consult_annotations():
     tool = ENTRY.mcp._tool_manager.get_tool("fable_consult")
     ann = tool.annotations
     assert ann.title == "Fable Consult"
-    assert ann.readOnlyHint is False
-    assert ann.destructiveHint is True
-    assert ann.idempotentHint is False
-    assert ann.openWorldHint is True
+    assert sdk_names.hint(ann, "readOnlyHint") is False
+    assert sdk_names.hint(ann, "destructiveHint") is True
+    assert sdk_names.hint(ann, "idempotentHint") is False
+    assert sdk_names.hint(ann, "openWorldHint") is True
 
 
 def test_fable_headroom_annotations():
     tool = ENTRY.mcp._tool_manager.get_tool("fable_headroom")
     ann = tool.annotations
     assert ann.title == "Fable Headroom"
-    assert ann.readOnlyHint is True
-    assert ann.destructiveHint is False
-    assert ann.idempotentHint is True
+    assert sdk_names.hint(ann, "readOnlyHint") is True
+    assert sdk_names.hint(ann, "destructiveHint") is False
+    assert sdk_names.hint(ann, "idempotentHint") is True
     # Open world: the snapshot goes through switcher's accounts_snapshot(fetch=None),
     # which makes every stale account a candidate for a usage fetch, and that fetch
     # is a GET to the usage API of the account provider. A read
     # that can reach an external service is open-world; this was False before the
     # body was read.
-    assert ann.openWorldHint is True
+    assert sdk_names.hint(ann, "openWorldHint") is True
 
 
 def test_fable_headroom_description_names_the_live_credential_write():

@@ -17,6 +17,8 @@ import re
 import sys
 from pathlib import Path
 
+import sdk_names
+
 _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
     sys.path.insert(0, str(_SERVICES))
@@ -57,14 +59,14 @@ def _json_type(prop: dict) -> str:
 
 
 def test_parameter_count_is_pinned():
-    total = sum(len(t.inputSchema.get("properties", {})) for t in _live_tools())
+    total = sum(len(sdk_names.schema(t).get("properties", {})) for t in _live_tools())
     assert total == EXPECTED_PARAMETERS
 
 
 def test_every_parameter_has_a_schema_description():
     walked = 0
     for tool in _live_tools():
-        for name, prop in tool.inputSchema.get("properties", {}).items():
+        for name, prop in sdk_names.schema(tool).get("properties", {}).items():
             walked += 1
             assert (prop.get("description") or "").strip(), (tool.name, name)
     assert walked == EXPECTED_PARAMETERS, "the probe walked the wrong number of parameters"
@@ -74,7 +76,7 @@ def test_published_argument_shape_unchanged():
     tools = {t.name: t for t in _live_tools()}
     assert set(tools) == set(PUBLISHED_SHAPE)
     for name, expected in PUBLISHED_SHAPE.items():
-        schema = tools[name].inputSchema
+        schema = sdk_names.schema(tools[name])
         props = schema.get("properties", {})
         assert set(props) == set(expected), name
         required = set(schema.get("required", []))

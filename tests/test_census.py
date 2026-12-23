@@ -547,7 +547,10 @@ def test_real_measured_census_feeds_mcp_grant_fail_closed_end_to_end(tmp_path, m
 # --------------------------------------------------------------------------
 
 _FIXTURE_SERVER = """
-    from mcp.server.fastmcp import FastMCP
+    try:
+        from mcp.server.fastmcp import FastMCP
+    except ImportError:
+        from mcp.server.mcpserver import MCPServer as FastMCP
     from mcp.types import ToolAnnotations
 
     mcp = FastMCP("census-fixture")

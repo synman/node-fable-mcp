@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import sdk_names
 
 APP = Path(__file__).resolve().parent.parent
 SERVER = APP / "services" / "node-fable-mcp.py"
@@ -33,7 +34,7 @@ def test_the_constant_is_a_semver_triple_written_as_a_literal(server):
 
 
 def test_the_low_level_server_carries_the_constant(server):
-    assert server.mcp._mcp_server.version == server.__version__
+    assert sdk_names.low_level(server.mcp).version == server.__version__
 
 
 def test_a_fresh_spawn_answers_initialize_with_the_constant(server, tmp_path):
