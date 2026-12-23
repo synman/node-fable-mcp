@@ -1,2 +1,4 @@
-# Carries the MCP SDK version bound only; not a full dependency list.
+# What the server imports. Tests also need pytest, pytest-xdist and pytest-timeout.
 mcp>=1.26,<3
+anyio>=4,<5
+pydantic>=2,<3

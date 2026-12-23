@@ -48,6 +48,20 @@ the launch path above, never eligibility.
   JSON file (a list of `{"pattern": <regex>, "label": <class>}`) or at a `.py`
   file defining `SECRET_PATTERNS` (a list of `(regex, label)` pairs) that replaces it.
 
+## Dependencies
+
+Always needed, and listed in `requirements.txt`:
+
+- `mcp` 1.26 or a 2.x, the MCP SDK.
+- `anyio` and `pydantic`, which the server also imports.
+
+For the served skill only: `mcp[skills]` 2.4 or later, which brings PyYAML.
+
+Outside programs: the consultation command, the accounts command and, when
+accounts are switched, the switcher command, each named by a setting.
+
+For tests only: `pytest`, `pytest-xdist` and `pytest-timeout`.
+
 ## Setup
 
 ```bash
