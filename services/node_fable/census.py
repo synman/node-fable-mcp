@@ -90,10 +90,13 @@ change -- it does not gate any grant decision, per this lane's own bound
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -645,6 +648,57 @@ def measure_server(name: str, cfg: dict, registry: dict[str, Path]) -> dict:
 # Live (tools_list) classification -- real, tested, not the default.
 # --------------------------------------------------------------------------
 
+def _list_tools(proc: "subprocess.Popen[str]", timeout: float) -> Optional[list]:
+    """The server's ``tools/list`` result, ``[]`` when it sent none, ``None`` on a timeout.
+
+    stdin stays open until the answer arrives: an SDK may drop a request that is
+    still in flight when stdin closes, as mcp 2.x does.
+    """
+    msgs = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2024-11-05", "capabilities": {},
+            "clientInfo": {"name": "node-fable-census", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    lines: queue.Queue = queue.Queue()
+
+    def read() -> None:
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    deadline = time.monotonic() + timeout
+    try:
+        with contextlib.suppress(OSError):  # it may have exited before reading
+            proc.stdin.write("\n".join(json.dumps(m) for m in msgs) + "\n")
+            proc.stdin.flush()
+        while True:
+            try:
+                line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                proc.kill()
+                return None
+            if line is None:
+                return []
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and obj.get("id") == 2:
+                result = obj.get("result")
+                return (result.get("tools") or []) if isinstance(result, dict) else []
+    finally:
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 def measure_server_live(name: str, cfg: dict, timeout: float = 20.0) -> dict:
     """A REAL MCP initialize + tools/list handshake over stdio -- the same
     JSON-RPC shape evals/verify_eval.py already uses safely against this
@@ -669,38 +723,14 @@ def measure_server_live(name: str, cfg: dict, timeout: float = 20.0) -> dict:
     try:
         proc = subprocess.Popen(
             [command, *args],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
         )
     except OSError as exc:
         return {"name": name, "failed": True, "reason": f"spawn_failed:{exc}"}
-    try:
-        msgs = [
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "node-fable-census", "version": "1"}}},
-            {"jsonrpc": "2.0", "method": "notifications/initialized"},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-        ]
-        try:
-            out, _ = proc.communicate(
-                "\n".join(json.dumps(m) for m in msgs) + "\n", timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-            return {"name": name, "failed": True, "reason": "timeout"}
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-
-    tools: list[dict] = []
-    for line in out.splitlines():
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        if obj.get("id") == 2 and isinstance(obj.get("result"), dict):
-            tools = obj["result"].get("tools") or []
+    tools = _list_tools(proc, timeout)
+    if tools is None:
+        return {"name": name, "failed": True, "reason": "timeout"}
     if not tools:
         return {"name": name, "failed": True, "reason": "no_tools_in_response"}
 

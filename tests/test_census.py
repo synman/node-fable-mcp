@@ -589,6 +589,31 @@ def test_measure_server_live_real_handshake_against_scratch_fixture(tmp_path):
     assert row["source_kind"] == census.SOURCE_KIND_LOCAL_STDIO
 
 
+_DROPS_WHEN_STDIN_CLOSES = """
+    import json, select, sys
+
+    for line in iter(sys.stdin.readline, ""):
+        if json.loads(line).get("id") != 2:
+            continue
+        ready, _, _ = select.select([sys.stdin], [], [], 0.3)
+        if ready and not sys.stdin.readline():
+            break
+        tool = {"name": "read_thing", "annotations": {"readOnlyHint": True}}
+        print(json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": [tool]}}), flush=True)
+"""
+
+
+def test_measure_server_live_keeps_stdin_open_until_the_list_arrives(tmp_path):
+    server = _write(tmp_path / "drops.py", _DROPS_WHEN_STDIN_CLOSES)
+    row = census.measure_server_live("x", {"command": sys.executable, "args": [str(server)]}, timeout=30.0)
+    assert (row.get("tools_total"), row.get("read_only")) == (1, 1), row
+
+
+def test_measure_server_live_reports_a_server_that_exits_without_a_list(tmp_path):
+    row = census.measure_server_live("x", {"command": sys.executable, "args": ["-c", "pass"]}, timeout=30.0)
+    assert row == {"name": "x", "failed": True, "reason": "no_tools_in_response"}
+
+
 def test_measure_server_live_rejects_http_config():
     row = census.measure_server_live("x", {"type": "http", "url": "https://x"})
     assert row == {"name": "x", "failed": True, "reason": "not_a_local_stdio_server"}
