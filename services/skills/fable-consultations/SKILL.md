@@ -23,6 +23,8 @@ call. `fable_headroom` starts nothing and spends nothing.
 - A client may move a slow call to a background task. Keep the session: ending it
   or cancelling the call kills the consultation.
 - A progress notice goes out every 60 seconds to a client that asked for one.
+  A caller that sent no progress token sees nothing until the reply, and its own
+  limit on a silent call applies.
 - The `timeout_s` setting ends a consultation that runs too long.
 
 ## Nothing launched: `error_class`

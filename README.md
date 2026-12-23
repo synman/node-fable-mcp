@@ -491,6 +491,11 @@ in it can catch.
 While a consultation runs, the server sends a progress notice every 60 seconds to a
 client that asked for progress, so an idle limit on the call does not end it.
 
+On `mcp` 2.x two `fable_headroom` calls in one session can run the accounts
+command at once. The server takes no lock for that. Each session runs its own
+server, so a lock in one process would not keep the command from running twice,
+and the server's own shared file, the call state, is locked for each write.
+
 Use any Python 3.12+ interpreter with `mcp` 1.26 or a 2.x installed as the command.
 
 ## Tests

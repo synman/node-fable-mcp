@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import anyio
+import pytest
 
 from node_fable import call_state
 
@@ -33,9 +34,10 @@ srv.main()
 """
 
 
-def test_a_long_consultation_sends_progress_on_the_callers_token(tmp_path):
+@pytest.mark.parametrize("meta", [{"progressToken": "t1"}, {}], ids=["token", "no_token"])
+def test_a_long_consultation_sends_progress_only_on_a_callers_token(tmp_path, meta):
     hello = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}
-    call = {"name": "fable_consult", "arguments": {"role": "plan", "brief": "x"}, "_meta": {"progressToken": "t1"}}
+    call = {"name": "fable_consult", "arguments": {"role": "plan", "brief": "x"}, "_meta": meta}
     messages = [{"id": 1, "method": "initialize", "params": hello}, {"method": "notifications/initialized"},
                 {"id": 2, "method": "tools/call", "params": call}]
     env = dict(os.environ, NODE_FABLE_STATE_DIR=str(tmp_path), PYTHONDONTWRITEBYTECODE="1")
@@ -49,7 +51,10 @@ def test_a_long_consultation_sends_progress_on_the_callers_token(tmp_path):
             seen.append(json.loads(proc.stdout.readline()))
         proc.kill()
     beats = [m["params"] for m in seen if m.get("method") == "notifications/progress"]
-    assert len(beats) >= 3 and {b["progressToken"] for b in beats} == {"t1"}, seen
+    if meta:
+        assert len(beats) >= 3 and {b["progressToken"] for b in beats} == {"t1"}, seen
+    else:
+        assert beats == [], seen
     assert [b["progress"] for b in beats] == sorted(b["progress"] for b in beats)
     assert '"status": "ok"' in seen[-1]["result"]["content"][0]["text"]
 
