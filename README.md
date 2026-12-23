@@ -150,8 +150,10 @@ servers in that file, and only their read-only tools.
 
 A server is refused, not granted, when its source registers a tool the scan cannot
 read. The receipt names the file and line. Shapes that refuse: `.tool` used
-anywhere but as a decorator (a `def tool(..., **kwargs)` wrapper that passes
-`**kwargs` on is allowed), `add_tool`, a tool object built in code, a hand-written
+anywhere but as a decorator (two wrappers are allowed: a `def tool(..., **kwargs)`
+method that passes `**kwargs` on, and a module function `def name(server, **kwargs)`
+whose `decorate(fn)` ends in `return server.tool(**kwargs)(...)` with `fn` or a
+`functools.wraps(fn)` wrapper, used only as a decorator in its own file), `add_tool`, a tool object built in code, a hand-written
 `list_tools`, a proxied or mounted server, a tool name that is not a literal
 string, and a file that does not parse.
 

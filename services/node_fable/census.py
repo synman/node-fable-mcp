@@ -314,15 +314,87 @@ _COMPOSING_CALLS = {
 }
 
 
+def _keeps_the_wrapped_name(applied: ast.AST, decorate: ast.FunctionDef) -> bool:
+    """True when what gets registered carries the decorated function's own name: the function
+    itself, or a local one marked ``@functools.wraps`` with it."""
+    if not isinstance(applied, ast.Name) or not decorate.args.args:
+        return False
+    original = decorate.args.args[0].arg
+    if applied.id == original:
+        return True
+    return any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == applied.id
+        and any(
+            isinstance(dec, ast.Call)
+            and _call_func_name(dec.func) == "wraps"
+            and [getattr(a, "id", None) for a in dec.args] == [original]
+            for dec in node.decorator_list
+        )
+        for node in decorate.body
+    )
+
+
+def _wrapper_factories(tree: ast.Module) -> dict[str, ast.AST]:
+    """name -> its ``.tool`` reference, for each module-level function of the one shape the
+    scan can follow::
+
+        def NAME(server, **kwargs):
+            def decorate(fn):
+                ...
+                return server.tool(**kwargs)(fn or a functools.wraps(fn) wrapper)
+            return decorate
+
+    ``@NAME(server, ...)`` then registers exactly what the decorator says."""
+    factories: dict[str, ast.AST] = {}
+    for fn in tree.body:
+        if not (isinstance(fn, ast.FunctionDef) and fn.args.kwarg):
+            continue
+        inner = [n for n in fn.body if isinstance(n, ast.FunctionDef)]
+        returned = fn.body[-1]
+        if not (
+            len(inner) == 1
+            and isinstance(returned, ast.Return)
+            and isinstance(returned.value, ast.Name)
+            and returned.value.id == inner[0].name
+        ):
+            continue
+        last = inner[0].body[-1]
+        applied = last.value if isinstance(last, ast.Return) else None
+        if not (isinstance(applied, ast.Call) and len(applied.args) == 1 and not applied.keywords):
+            continue
+        register = applied.func
+        if (
+            isinstance(register, ast.Call)
+            and isinstance(register.func, ast.Attribute)
+            and register.func.attr == "tool"
+            and not register.args
+            and len(register.keywords) == 1
+            and register.keywords[0].arg is None
+            and getattr(register.keywords[0].value, "id", None) == fn.args.kwarg.arg
+            and _keeps_the_wrapped_name(applied.args[0], inner[0])
+        ):
+            factories[fn.name] = register.func
+    return factories
+
+
+def _through_factory(dec: ast.AST, factories: dict) -> bool:
+    return isinstance(dec, ast.Call) and isinstance(dec.func, ast.Name) and dec.func.id in factories
+
+
 def _literal_str(node: ast.AST) -> Optional[str]:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def _unreadable_decorator(dec: ast.AST) -> Optional[str]:
-    """Why a ``@x.tool(...)`` decorator does not say which tool it registers, or None."""
+def _unreadable_decorator(dec: ast.AST, factory: bool = False) -> Optional[str]:
+    """Why a registering decorator does not say which tool it registers, or None. A wrapper
+    function's first argument is the server, so only ``x.tool`` takes a name there."""
     if not isinstance(dec, ast.Call):
         return None
-    if len(dec.args) > 1 or (dec.args and _literal_str(dec.args[0]) is None):
+    if factory:
+        if len(dec.args) > 1:
+            return "a tool name that is not a literal string"
+    elif len(dec.args) > 1 or (dec.args and _literal_str(dec.args[0]) is None):
         return "a tool name that is not a literal string"
     for kw in dec.keywords:
         if kw.arg is None:
@@ -387,6 +459,9 @@ def unreadable_registrations(path: Path) -> list[str]:
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
         return [f"{path.name}:{getattr(exc, 'lineno', None) or 0} a file that cannot be parsed"]
     readable = _forwarded_registrations(tree)
+    factories = _wrapper_factories(tree)
+    readable.update(id(ref) for ref in factories.values())
+    as_decorator: set[int] = set()
     found: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -395,16 +470,52 @@ def unreadable_registrations(path: Path) -> list[str]:
             target = dec.func if isinstance(dec, ast.Call) else dec
             if _call_func_name(target) == "list_tools":
                 found.append((dec.lineno, "a hand-written tool list"))
-            if _decorator_is_tool(dec):
+            through_factory = _through_factory(dec, factories)
+            if through_factory or _decorator_is_tool(dec):
                 readable.add(id(target))
-                reason = _unreadable_decorator(dec)
+                as_decorator.add(id(target))
+                reason = _unreadable_decorator(dec, through_factory)
                 if reason:
                     found.append((dec.lineno, reason))
     for node in ast.walk(tree):
         reason = _unreadable_node(node, readable)
+        if (
+            isinstance(node, ast.Name)
+            and node.id in factories
+            and isinstance(node.ctx, ast.Load)
+            and id(node) not in as_decorator
+        ):
+            reason = f"'{node.id}' registers tools and is used outside a decorator"
         if reason:
             found.append((node.lineno, reason))
     return [f"{path.name}:{line} {reason}" for line, reason in sorted(set(found))]
+
+
+def _factory_uses_elsewhere(files: list[Path]) -> list[str]:
+    """A wrapper function is followed only inside the file that defines it, so an import of
+    it, or an ``x.NAME`` reference, in another file is a registration the scan cannot read."""
+    trees: dict[Path, ast.Module] = {}
+    for path in files:
+        try:
+            trees[path] = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
+            continue  # unreadable_registrations() already names it
+    names = {name for tree in trees.values() for name in _wrapper_factories(tree)}
+    found = []
+    for path, tree in trees.items():
+        own = _wrapper_factories(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                used = [a.name for a in node.names if a.name in names - set(own)]
+            elif isinstance(node, ast.Attribute) and node.attr in names:
+                used = [node.attr]
+            else:
+                continue
+            found.extend(
+                f"{path.name}:{node.lineno} '{name}' registers tools and is used from another file"
+                for name in used
+            )
+    return found
 
 
 def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
@@ -424,15 +535,20 @@ def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
         return []
     assigns = _build_module_level_assigns(tree)
+    factories = _wrapper_factories(tree)
     results: list[tuple[str, Optional[bool]]] = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        tool_decs = [d for d in node.decorator_list if _decorator_is_tool(d)]
+        tool_decs = [
+            d for d in node.decorator_list if _through_factory(d, factories) or _decorator_is_tool(d)
+        ]
         if not tool_decs:
             continue
         dec = tool_decs[0]
-        positional = _literal_str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
+        positional = (
+            _literal_str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
+        )
         name = _decorator_name_kwarg(dec) or positional or node.name
         ann_node = _decorator_annotations_kwarg(dec)
         resolved = _resolve_dict_like(ann_node, assigns, frozenset())
@@ -488,6 +604,7 @@ def measure_server(name: str, cfg: dict, registry: dict[str, Path]) -> dict:
         return {"name": name, "failed": True, "reason": "no_local_source_resolved"}
     files = list(_iter_python_files(root))
     unreadable = [hit for f in files for hit in unreadable_registrations(f)]
+    unreadable += _factory_uses_elsewhere(files)
     if unreadable:
         more = f" (+{len(unreadable) - 1} more)" if len(unreadable) > 1 else ""
         return {"name": name, "failed": True, "reason": f"unreadable_registration: {unreadable[0]}{more}"}

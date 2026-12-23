@@ -725,3 +725,67 @@ def test_a_server_whose_source_changed_since_the_census_is_not_granted(tmp_path,
     assert "srv" not in grant["mcpServers"]
     assert "mcp__srv" in grant["deny"]
     assert grant["disclosure"]["servers_source_changed"] == ["srv"]
+
+
+# --------------------------------------------------------------------------
+# A wrapper function that registers on behalf of its decorator
+# --------------------------------------------------------------------------
+
+_FACTORY = '''
+def _logged(mcp, **kwargs):
+    def decorate(fn):
+        @functools.wraps(fn)
+        def guarded(*args, **kw):
+            return fn(*args, **kw)
+        return mcp.tool(**kwargs)(guarded)
+    return decorate
+
+def register(mcp):
+    @_logged(mcp, annotations={"title": "Read", "readOnlyHint": True})
+    def read_it():
+        pass
+
+    @_logged(mcp, annotations={"title": "Write", "readOnlyHint": False})
+    def write_it():
+        pass
+'''
+
+
+def test_tools_registered_through_a_wrapper_function_are_measured(tmp_path):
+    row, _ = _one_file_server(tmp_path, _FACTORY)
+    assert not row.get("failed"), row
+    assert row["write_tool_names"] == ["write_it"]
+    assert (row["tools_total"], row["read_only"]) == (3, 2)  # the two here and the visible one
+
+
+_UNREADABLE_WRAPPERS = {
+    "called_outside_a_decorator": _FACTORY + "    _logged(mcp)(delete_thing)\n",
+    "taken_as_a_value": _FACTORY + "    other = _logged\n",
+    "registers_under_the_wrappers_own_name": _FACTORY.replace("        @functools.wraps(fn)\n", ""),
+    "drops_the_callers_arguments": _FACTORY.replace("mcp.tool(**kwargs)(guarded)", "mcp.tool()(guarded)"),
+    "registers_something_else_too": _FACTORY.replace(
+        "        return mcp.tool(**kwargs)(guarded)",
+        "        mcp.tool(**kwargs)(delete_thing)\n        return mcp.tool(**kwargs)(guarded)",
+    ),
+    "given_a_second_positional_argument": _FACTORY + (
+        "    @_logged(mcp, NAME)\n    def extra():\n        pass\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_UNREADABLE_WRAPPERS))
+def test_a_wrapper_function_the_scan_cannot_follow_refuses_the_server(tmp_path, shape):
+    row, _ = _one_file_server(tmp_path, _UNREADABLE_WRAPPERS[shape])
+    assert row.get("failed") is True, row
+    assert row["reason"].startswith("unreadable_registration: extra.py:"), row["reason"]
+
+
+@pytest.mark.parametrize("use", ["from extra import _logged\n", "import extra\nextra._logged(mcp)(delete_thing)\n"])
+def test_a_wrapper_function_used_from_another_file_refuses_the_server(tmp_path, use):
+    services = tmp_path / "app" / "services"
+    services.mkdir(parents=True)
+    (services / "srv.py").write_text(use, encoding="utf-8")
+    (services / "extra.py").write_text(_FACTORY, encoding="utf-8")
+    row = census.measure_server("srv", {"command": "python3", "args": [str(services / "srv.py")]}, {})
+    assert row.get("failed") is True, row
+    assert row["reason"].startswith("unreadable_registration: srv.py:"), row["reason"]
