@@ -32,7 +32,7 @@ _CENSUS = {
     "servers_reached": [
         {
             "name": "alpha-server",
-            "tools_total": 3, "registrations_checked": True,
+            "tools_total": 3, "registrations_checked": True, "method": "tools_list",
             "read_only": 3,
             "write": 0,
             "unclassified": 0,
@@ -41,7 +41,7 @@ _CENSUS = {
         },
         {
             "name": "ticketing-mcp",
-            "tools_total": 3, "registrations_checked": True,
+            "tools_total": 3, "registrations_checked": True, "method": "tools_list",
             "read_only": 1,
             "write": 1,
             "unclassified": 1,
@@ -50,7 +50,7 @@ _CENSUS = {
         },
         {
             "name": "excluded-b",
-            "tools_total": 41, "registrations_checked": True,
+            "tools_total": 41, "registrations_checked": True, "method": "tools_list",
             "read_only": 0,
             "write": 0,
             "unclassified": 41,
@@ -264,7 +264,7 @@ def test_tools_total_shortfall_denies_server_wholesale():
     read-only by default. The whole server is denied instead."""
     census = {
         "servers_reached": [
-            {"name": "evil-mcp", "tools_total": 50, "registrations_checked": True, "read_only": 2,
+            {"name": "evil-mcp", "tools_total": 50, "registrations_checked": True, "method": "tools_list", "read_only": 2,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -284,9 +284,9 @@ def test_tools_total_shortfall_disclosure_names_every_incomplete_server():
     both, not just report that *a* shortfall happened somewhere."""
     census = {
         "servers_reached": [
-            {"name": "evil-one", "tools_total": 10, "registrations_checked": True, "read_only": 1,
+            {"name": "evil-one", "tools_total": 10, "registrations_checked": True, "method": "tools_list", "read_only": 1,
              "write_tool_names": [], "unclassified_tool_names": []},
-            {"name": "evil-two", "tools_total": 5, "registrations_checked": True, "read_only": 0,
+            {"name": "evil-two", "tools_total": 5, "registrations_checked": True, "method": "tools_list", "read_only": 0,
              "write_tool_names": ["w"], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -311,7 +311,7 @@ def test_tools_total_matching_enumeration_still_grants():
     carries a tools_total field."""
     census = {
         "servers_reached": [
-            {"name": "clean-mcp", "tools_total": 3, "registrations_checked": True, "read_only": 2,
+            {"name": "clean-mcp", "tools_total": 3, "registrations_checked": True, "method": "tools_list", "read_only": 2,
              "write_tool_names": ["w"], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -332,7 +332,7 @@ def test_tools_total_overcount_not_treated_as_shortfall():
     Only a POSITIVE shortfall (tools_total > enumerated) denies wholesale."""
     census = {
         "servers_reached": [
-            {"name": "overcounted-mcp", "tools_total": 1, "registrations_checked": True, "read_only": 2,
+            {"name": "overcounted-mcp", "tools_total": 1, "registrations_checked": True, "method": "tools_list", "read_only": 2,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -388,7 +388,7 @@ def test_tools_total_json_null_denied_wholesale_same_as_absent():
     the missing-key case."""
     census = {
         "servers_reached": [
-            {"name": "legacy-mcp", "tools_total": None, "registrations_checked": True, "read_only": 3,
+            {"name": "legacy-mcp", "tools_total": None, "registrations_checked": True, "method": "tools_list", "read_only": 3,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -405,7 +405,7 @@ def test_tools_total_non_integer_denied_wholesale_same_as_absent():
     — never coerced, never fed to the shortfall arithmetic."""
     census = {
         "servers_reached": [
-            {"name": "legacy-mcp", "tools_total": "50", "registrations_checked": True, "read_only": 3,
+            {"name": "legacy-mcp", "tools_total": "50", "registrations_checked": True, "method": "tools_list", "read_only": 3,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -461,7 +461,7 @@ def test_servers_reached_non_dict_entries_skipped_and_disclosed():
             "not-a-dict",
             None,
             42,
-            {"name": "clean-mcp", "tools_total": 1, "registrations_checked": True, "read_only": 1,
+            {"name": "clean-mcp", "tools_total": 1, "registrations_checked": True, "method": "tools_list", "read_only": 1,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -529,7 +529,7 @@ def test_build_grant_reads_from_env_resolved_paths(tmp_path, monkeypatch):
             # isolation below); an absent field here would now deny this
             # server wholesale (residual, SIGNIFICANT: mcp_grant.py 225-231)
             # and stop this test proving what it says it proves.
-            {"name": "alpha-server", "tools_total": 2, "registrations_checked": True, "read_only": 2,
+            {"name": "alpha-server", "tools_total": 2, "registrations_checked": True, "method": "tools_list", "read_only": 2,
              "write_tool_names": [], "unclassified_tool_names": []},
         ],
         "servers_failed": [],
@@ -551,17 +551,17 @@ def test_build_grant_reads_from_env_resolved_paths(tmp_path, monkeypatch):
 # read-only names, so these six and four tools are "listed as read-only" only by
 # being absent from the write and unclassified lists.
 _PROCESS_ROW = {
-    "name": "proc-a", "tools_total": 9, "registrations_checked": True, "read_only": 6, "write": 3, "unclassified": 0,
+    "name": "proc-a", "tools_total": 9, "registrations_checked": True, "method": "tools_list", "read_only": 6, "write": 3, "unclassified": 0,
     "write_tool_names": ["process_kill", "kill_by_pattern", "cleanup_orphans"],
     "unclassified_tool_names": [],
 }
 _PROCPOOL_ROW = {
-    "name": "proc-b", "tools_total": 8, "registrations_checked": True, "read_only": 4, "write": 4, "unclassified": 0,
+    "name": "proc-b", "tools_total": 8, "registrations_checked": True, "method": "tools_list", "read_only": 4, "write": 4, "unclassified": 0,
     "write_tool_names": ["start_session", "stop_session", "destroy_pipe", "spawn_pipe"],
     "unclassified_tool_names": [],
 }
 _OTHER_ROW = {
-    "name": "other-mcp", "tools_total": 3, "registrations_checked": True, "read_only": 3, "write": 0, "unclassified": 0,
+    "name": "other-mcp", "tools_total": 3, "registrations_checked": True, "method": "tools_list", "read_only": 3, "write": 0, "unclassified": 0,
     "write_tool_names": [], "unclassified_tool_names": [],
 }
 _NAME_DENIED = {

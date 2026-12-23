@@ -25,7 +25,7 @@ from pydantic import Field
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.0.3"
+__version__ = "2.0.4"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.

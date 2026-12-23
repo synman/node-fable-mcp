@@ -77,7 +77,7 @@ neither denied by name nor counted in ``tools_total``, so it would be granted.
 Output shape matches exactly what ``mcp_grant.load_census()`` consumes:
 ``{"servers_reached": [{"name", "tools_total", "read_only", "write",
 "unclassified", "write_tool_names", "unclassified_tool_names", "method",
-"registrations_checked", "files_scanned"}, ...], "servers_failed": [...]}`` -- ``servers_failed`` is
+"registrations_checked", "files_scanned", "source_root", "source_digest"}, ...], "servers_failed": [...]}`` -- ``servers_failed`` is
 kept a plain list[str] (mcp_grant.py sorts it directly) with a PARALLEL
 ``failure_reasons`` dict for per-server disclosure, so richer disclosure
 never breaks the schema mcp_grant.py already reads. ``measured_at``,
@@ -99,6 +99,7 @@ from pathlib import Path
 from typing import Optional
 
 from node_fable import config, mcp_grant, settings
+from node_fable.source_files import iter_python_files as _iter_python_files, source_digest
 
 ENV_WORKSPACE_PATHS = settings.env_name("workspace_paths_path")
 
@@ -107,16 +108,6 @@ ENV_WORKSPACE_PATHS = settings.env_name("workspace_paths_path")
 # for what each one means and why the distinction exists.
 SOURCE_KIND_LOCAL_STDIO = "local_stdio"
 SOURCE_KIND_REMOTE_PROXY = "remote_proxy_snapshot"
-
-# Directories never worth descending into: build/cache noise (never source),
-# and test suites -- a test fixture's own throwaway @mcp.tool()-shaped stub
-# must never be counted as a real registered tool.
-_NOISE_DIR_NAMES = {
-    "__pycache__", ".git", ".venv", "venv", "node_modules", ".pytest_cache",
-    "tests", "test", "evals", ".mypy_cache", ".ruff_cache", "dist", "build",
-    ".idea", ".vscode",
-}
-
 
 def workspace_paths_file() -> Path:
     """The source-roots file: ``key=/abs/path`` lines naming where a server's source lives."""
@@ -450,16 +441,6 @@ def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
     return results
 
 
-def _iter_python_files(root: Path):
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [
-            d for d in dirnames if d not in _NOISE_DIR_NAMES and not d.startswith(".")
-        ]
-        for fn in sorted(filenames):
-            if fn.endswith(".py"):
-                yield Path(dirpath) / fn
-
-
 def source_kind_for(cfg: dict) -> str:
     """``SOURCE_KIND_LOCAL_STDIO`` or ``SOURCE_KIND_REMOTE_PROXY``, from the
     server's OWN registration -- the same ``type`` check
@@ -536,6 +517,7 @@ def measure_server(name: str, cfg: dict, registry: dict[str, Path]) -> dict:
         "source_kind": source_kind_for(cfg),
         "files_scanned": len(files),
         "source_root": str(root),
+        "source_digest": source_digest(root),
     }
     if conflicting:
         row["conflicting_tool_names"] = sorted(conflicting)

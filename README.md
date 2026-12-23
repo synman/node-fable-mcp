@@ -155,7 +155,12 @@ anywhere but as a decorator (a `def tool(..., **kwargs)` wrapper that passes
 `list_tools`, a proxied or mounted server, a tool name that is not a literal
 string, and a file that does not parse.
 
-A census written before version 2.0.3 grants nothing. Measure it again.
+A server is also refused when its source has changed since it was measured,
+because a new tool would be in neither list. Run the census again after you change
+a server's code. The check reads the local source, so it cannot see a remote
+server that runs a different build.
+
+A census written before version 2.0.4 grants nothing. Measure it again.
 
 ## Usage
 
@@ -410,6 +415,7 @@ node-fable-mcp/
 │       ├── accounts.py          # allowlist ∩ live, exclusions, headroom rank
 │       ├── call_state.py        # shared fcntl-locked store: sessions, cooldowns
 │       ├── census.py            # measures the read-only tool census
+│       ├── source_files.py      # a server's source files and their digest
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
 │       ├── secret_patterns.py   # built-in secret patterns (replaceable by setting)

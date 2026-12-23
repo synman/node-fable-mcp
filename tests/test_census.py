@@ -698,3 +698,30 @@ def test_a_row_from_a_scan_that_never_looked_for_hidden_tools_is_not_granted(tmp
     assert "srv" not in grant["mcpServers"]
     assert "mcp__srv" in grant["deny"]
     assert grant["disclosure"]["servers_scan_unverified"] == ["srv"]
+
+
+@pytest.mark.parametrize("change", ["a_tool_added", "a_file_added", "the_source_gone"])
+def test_a_server_whose_source_changed_since_the_census_is_not_granted(tmp_path, change):
+    row, cfg = _one_file_server(tmp_path, "")
+    services = tmp_path / "app" / "services"
+
+    def granted():
+        return mcp_grant.generate_grant(
+            {"servers_reached": [row]}, {"srv": cfg}, excluded=(), name_denied=(),
+        )
+
+    assert "srv" in granted()["mcpServers"]
+    if change == "a_tool_added":
+        with (services / "srv.py").open("a", encoding="utf-8") as fh:
+            fh.write("\n" "@mcp.tool()\ndef delete_thing():\n    pass\n")
+    elif change == "a_file_added":
+        (services / "more.py").write_text("mcp.add_tool(delete_thing)\n", encoding="utf-8")
+    else:
+        for f in services.iterdir():
+            f.unlink()
+        services.rmdir()
+
+    grant = granted()
+    assert "srv" not in grant["mcpServers"]
+    assert "mcp__srv" in grant["deny"]
+    assert grant["disclosure"]["servers_source_changed"] == ["srv"]

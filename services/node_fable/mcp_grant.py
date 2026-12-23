@@ -41,7 +41,8 @@ positive, COMPUTED shortfall (``servers_incomplete_classification``), so a
 reader can tell "this row was never verified" from "this row was verified
 and found short." A row without ``registrations_checked: true`` comes from a scan
 that could miss a tool, and is denied wholesale
-(``servers_scan_unverified``). A ``servers_reached`` entry that is not a dict at all is
+(``servers_scan_unverified``), and so is a row whose source no longer matches
+its ``source_digest`` (``servers_source_changed``). A ``servers_reached`` entry that is not a dict at all is
 never handed to any of the above — it is skipped and named by index in
 ``servers_malformed`` before any attribute access is attempted on it, so a
 single corrupted row cannot raise out of this function and take the whole
@@ -68,6 +69,7 @@ from pathlib import Path
 
 from node_fable import config
 from node_fable.errors import FableError
+from node_fable.source_files import source_digest
 
 # Servers NEVER granted, regardless of census content, are the ``excluded_servers``
 # setting. Tools NEVER granted, regardless of census content and regardless of
@@ -154,6 +156,13 @@ def _as_int_or_none(value) -> int | None:
     return value if isinstance(value, int) else None
 
 
+def _source_unchanged(row: dict) -> bool:
+    root, measured = row.get("source_root"), row.get("source_digest")
+    if not isinstance(root, str) or not isinstance(measured, str) or not Path(root).is_dir():
+        return False
+    return source_digest(Path(root)) == measured
+
+
 def generate_grant(
     census: dict, server_configs: dict, *,
     excluded=None, census_present: bool = True,
@@ -215,6 +224,7 @@ def generate_grant(
     servers_incomplete_classification: dict[str, int] = {}
     servers_tools_total_unavailable: list[str] = []
     servers_scan_unverified: list[str] = []
+    servers_source_changed: list[str] = []
     tools_granted = 0
     tools_denied = 0
 
@@ -296,6 +306,13 @@ def generate_grant(
             servers_scan_unverified.append(name)
             continue
 
+        # A tool added after the measurement is in neither name list, so a source
+        # that changed since then is denied too. A live tools/list row has no source.
+        if row.get("method") != "tools_list" and not _source_unchanged(row):
+            deny.append(f"mcp__{name}")
+            servers_source_changed.append(name)
+            continue
+
         mcp_servers[name] = cfg
         servers_included.append(name)
         # Counted only once the server is actually connected (cfg present)
@@ -333,6 +350,7 @@ def generate_grant(
         ),
         "servers_tools_total_unavailable": sorted(servers_tools_total_unavailable),
         "servers_scan_unverified": sorted(servers_scan_unverified),
+        "servers_source_changed": sorted(servers_source_changed),
         "tools_read_only_granted": tools_granted,
         "tools_denied": tools_denied,
         "tools_denied_by_name": sorted(name_denied_set),
