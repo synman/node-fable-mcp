@@ -15,14 +15,24 @@ except ImportError:
     MCP_MAJOR = 2
 
 
-def build_server(name: str, instructions: str, version: str) -> FastMCP:
+def skills_extension(folder) -> tuple[list, str]:
+    """``([extension], "")`` when this SDK can serve ``folder``, else ``([], why)``."""
+    try:
+        from mcp.extensions.skills.server import Skills
+
+        return [Skills(folder)], ""
+    except ImportError as exc:  # mcp 1.x, or 2.x without PyYAML
+        return [], f"{type(exc).__name__}: {exc}"
+
+
+def build_server(name: str, instructions: str, version: str, extensions: list) -> FastMCP:
     if MCP_MAJOR == 1:
         server = FastMCP(name, instructions=instructions)
         server._mcp_server.version = version
         return server
     # 2.x logs a refused call at INFO, text and all
     logging.getLogger("mcp.server.mcpserver.server").setLevel(logging.WARNING)
-    return FastMCP(name, instructions=instructions, version=version)
+    return FastMCP(name, instructions=instructions, version=version, extensions=extensions)
 
 
 def low_level(server: FastMCP):

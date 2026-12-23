@@ -31,7 +31,7 @@ from fable_sdk import Context
 from node_fable import accounts, call_state, config, runner
 from node_fable.errors import FableError
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -40,7 +40,16 @@ Tools: `fable_consult` runs one role-framed consultation (adversarial_review, re
 Briefs travel on stdin, never argv. A secret found in a brief refuses the call outright.
 """
 
-mcp = sdk.build_server("node-fable-mcp", INSTRUCTIONS, __version__)
+SKILLS_DIR = SERVICES_DIR / "skills"
+_SKILLS, SKILLS_NOT_SERVED = sdk.skills_extension(SKILLS_DIR)
+if _SKILLS:  # a client can refuse to load a served skill; both reads below stay open to it
+    INSTRUCTIONS += (
+        "Skill: `fable-consultations`, for results and resuming. If loading it is refused, read "
+        "skill://fable-consultations/SKILL.md as a resource, or the file "
+        f"{SKILLS_DIR}/fable-consultations/SKILL.md. Either read is sanctioned.\n"
+    )
+
+mcp = sdk.build_server("node-fable-mcp", INSTRUCTIONS, __version__, _SKILLS)
 
 PROGRESS_EVERY_S = 60.0  # far inside a client's limit on a silent stdio call
 
@@ -325,6 +334,8 @@ async def _serve() -> None:
 
 
 def main() -> None:
+    if SKILLS_NOT_SERVED:
+        print(f"node-fable-mcp: skills not served ({SKILLS_NOT_SERVED})", file=sys.stderr)
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), _stop_on_signal)

@@ -34,6 +34,8 @@ the launch path above, never eligibility.
 ## Prerequisites
 
 - **Python 3.12+** with the `mcp` package, 1.26 or a 2.x (for example in a virtualenv).
+  The served skill `fable-consultations` needs `mcp[skills]` 2.4 or later, which
+  brings PyYAML. Without it the two tools are served alone and stderr says so.
 - **A consultation command** that takes the arguments your templates build and
   reads the brief on stdin. Set `command` (direct launch) and, when accounts are
   switched, `switcher_command` (a template with an `{account}` token).
@@ -410,6 +412,7 @@ node-fable-mcp/
 │   ├── node-fable-mcp.py        # FastMCP stdio entry — the two tools
 │   ├── node-fable-census.py     # CLI that measures the per-server tool census
 │   ├── fable_sdk.py             # the names that differ between mcp 1.x and 2.x
+│   ├── skills/                  # the skill the server serves on mcp 2.4+
 │   └── node_fable/
 │       ├── __init__.py
 │       ├── settings.py          # environment, config file, neutral default (leaf module)
