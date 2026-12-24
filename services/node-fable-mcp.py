@@ -39,9 +39,10 @@ from node_fable import accounts, call_state, config, logs, runner
 from node_fable.errors import FableError
 
 switch = logs.start()  # before the SDK builds its server, which would set logging up itself
+sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.3.0"
+__version__ = "2.3.1"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.

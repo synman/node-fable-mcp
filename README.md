@@ -184,10 +184,15 @@ A census written before version 2.0.4 grants nothing. Measure it again.
 
 ## Logging
 
-The server and the census command log to stderr, where the client keeps a stdio
-server's log. A line carries names, codes, counts and times. It never carries a brief,
-a reply, a secret or an account address. An account shows as the first eight hex
-digits of the SHA-256 of its address.
+The server and the census command log to stderr, where the client keeps a stdio server's
+log. This program writes no log file of its own. A line carries names, codes, counts and
+times. It never carries a brief, a reply, a secret or an account address. An account
+shows as the first eight hex digits of the SHA-256 of its address. A line from the MCP
+SDK's own loggers keeps its level and error class, and its text is withheld, since it
+can repeat what a client sent.
+
+The call-state file is not a log. A session row not touched for 90 days is dropped, and
+that session can no longer be resumed.
 
 At `INFO` there is one line for each tool call, with its status, failure code and
 time, and one at the start and end of each consultation, with role, account, session,
@@ -201,7 +206,8 @@ echo DEBUG > ~/.config/node-fable-mcp/log-switch
 rm ~/.config/node-fable-mcp/log-switch
 ```
 
-A line reads `LEVEL [logger] [until=<ISO time>]`. A raised level ends by itself 60
+A line reads `LEVEL [logger] [until=<ISO time>]`, where the logger is `node_fable` or one
+below it. A raised level ends by itself 60
 minutes after the file was written, unless `until=` gives another time.
 
 ## Usage

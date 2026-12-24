@@ -17,7 +17,9 @@ naming the real measured per-server numbers.
 
 from __future__ import annotations
 
+import logging
 import sys
+import time
 from pathlib import Path
 
 SERVICES_DIR = Path(__file__).resolve().parent
@@ -26,6 +28,13 @@ if str(SERVICES_DIR) not in sys.path:
 
 from node_fable import census, logs  # noqa: E402
 
+log = logging.getLogger("node_fable.census_program")  # not __name__, which is __main__ when run
+
 if __name__ == "__main__":
     logs.start()
-    raise SystemExit(census.main())
+    began = time.monotonic()
+    log.info("census program start")
+    log.debug("census program script=%s", Path(__file__).name)
+    code = census.main()
+    log.info("census program end rc=%s ms=%d", code, (time.monotonic() - began) * 1000)
+    raise SystemExit(code)

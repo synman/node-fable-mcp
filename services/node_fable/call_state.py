@@ -89,6 +89,18 @@ from node_fable.errors import FableError
 log = logging.getLogger(__name__)
 
 _EMPTY_STATE: dict[str, Any] = {"sessions": {}, "cooldowns": {}}
+SESSION_KEEP_DAYS = 90  # a session row not touched for this long is dropped, so the file stays bounded
+
+
+def _drop_old_sessions(sessions: dict, now: float) -> None:
+    """A row with no readable time is kept: it pins an account, and its age is not known."""
+    cut = now - SESSION_KEEP_DAYS * 86400
+    old = [key for key, row in sessions.items()
+           if isinstance(row, dict) and isinstance(row.get("last_ts"), (int, float)) and row["last_ts"] < cut]
+    for key in old:
+        del sessions[key]
+    if old:
+        log.info("old session rows dropped count=%d days=%d", len(old), SESSION_KEEP_DAYS)
 
 
 class CallStateStore:
@@ -180,6 +192,7 @@ class CallStateStore:
                 "last_ts": now,
             })
             data["sessions"][session_id] = row
+            _drop_old_sessions(data["sessions"], now)
 
         self._with_locked_state(_mut, write=True)
 
@@ -213,6 +226,7 @@ class CallStateStore:
                 "last_ts": now,
             })
             data["sessions"][session_id] = row
+            _drop_old_sessions(data["sessions"], now)
 
         self._with_locked_state(_mut, write=True)
 

@@ -75,6 +75,7 @@ def _no_ambient_config(tmp_path_factory, monkeypatch):
             monkeypatch.delenv(name)
     monkeypatch.setenv("NODE_FABLE_CONFIG", str(tmp_path_factory.mktemp("noconfig") / "absent.json"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("noxdg")))
+    monkeypatch.setenv("NODE_FABLE_STATE_DIR", str(tmp_path_factory.mktemp("nostate")))  # never the real one
 
 
 @pytest.fixture

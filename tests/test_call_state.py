@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -168,3 +169,26 @@ def test_missing_account_in_row_fails_closed(tmp_path):
     with pytest.raises(FableError) as ei:
         call_state.validate_resume(store, "s-4", "plan")
     assert ei.value.error_class == "state_corrupt"
+
+
+def test_a_session_row_left_alone_for_months_is_dropped_on_the_next_write(tmp_path, monkeypatch):
+    store = call_state.CallStateStore(tmp_path / "state.json")
+    day = 86400.0
+    now = [1_000_000_000.0]
+    monkeypatch.setattr(call_state.time, "time", lambda: now[0])
+    store.record_pending("old", role="plan", account="a@example.com")
+    now[0] += day
+    store.record_pending("recent", role="plan", account="a@example.com")
+    now[0] += (call_state.SESSION_KEEP_DAYS - 1) * day + 1
+    store.record_pending("new", role="plan", account="a@example.com")
+    assert store.get("old") is None
+    assert store.get("recent") and store.get("new")
+
+
+def test_a_finished_write_drops_old_rows_too_and_keeps_a_row_with_no_time(tmp_path, monkeypatch):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"sessions": {"old": {"last_ts": 1.0}, "untimed": {"role": "plan"}}, "cooldowns": {}}))
+    store = call_state.CallStateStore(path)
+    store.record_result("new", role="plan", account="a@example.com", terminal_reason=None, failure_class=None, status="ok")
+    assert store.get("old") is None
+    assert store.get("untimed") and store.get("new")
