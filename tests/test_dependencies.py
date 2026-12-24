@@ -124,6 +124,12 @@ def test_every_exception_is_still_true():
     assert {key(name) for name in NOT_IMPORTED} & set().union(*map(packages, found)) == set(), "it is imported now"
 
 
+def test_the_mcp_pin_keeps_its_exact_bounds():
+    line = next(item for item in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+                if re.match(r"mcp\b", item))
+    assert re.findall(r"(>=|<=|<|>|==|~=)\s*([\d.]+)", line.split("#")[0]) == [(">=", "1.26"), ("<", "3")], line
+
+
 def test_the_readme_lists_every_dependency():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "\n## Dependencies\n" in readme, "README.md has no Dependencies section"

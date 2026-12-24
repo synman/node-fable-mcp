@@ -53,10 +53,17 @@ def test_a_long_consultation_sends_progress_only_on_a_callers_token(tmp_path, me
     beats = [m["params"] for m in seen if m.get("method") == "notifications/progress"]
     if meta:
         assert len(beats) >= 3 and {b["progressToken"] for b in beats} == {"t1"}, seen
+        assert {b.get("message") for b in beats} == {"consultation running"}, beats
+        progress = [b["progress"] for b in beats]
+        assert all(a < b for a, b in zip(progress, progress[1:])), progress
+        assert progress[-1] > 0, progress
     else:
         assert beats == [], seen
-    assert [b["progress"] for b in beats] == sorted(b["progress"] for b in beats)
     assert '"status": "ok"' in seen[-1]["result"]["content"][0]["text"]
+
+
+def test_the_progress_interval_defaults_to_one_minute():
+    assert ENTRY.PROGRESS_EVERY_S == 60.0
 
 
 def test_a_failing_progress_report_leaves_the_consultation_alone(monkeypatch):

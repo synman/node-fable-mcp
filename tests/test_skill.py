@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -98,3 +99,34 @@ def test_the_instructions_name_the_skill_file_only_when_it_is_served():
     text = ENTRY.mcp.instructions
     assert (str(SKILL) in text and URI in text) is SERVED
     assert len(text) <= 2048 - 120, "leave room for a longer checkout path on another node"
+
+
+def _registered_tools() -> set[str]:
+    tree = ast.parse((SERVICES / "node-fable-mcp.py").read_text(encoding="utf-8"))
+    return {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and any("mcp.tool" in ast.unparse(d) for d in node.decorator_list)}
+
+
+def test_every_fable_tool_the_skill_names_is_registered_and_both_are_named():
+    named = set(re.findall(r"`(fable_\w+)`", TEXT))
+    assert named <= _registered_tools(), named
+    assert _registered_tools() <= named, _registered_tools()
+
+
+def test_the_confirmed_guard_the_skill_names_is_a_real_parameter():
+    assert "Leave `confirmed` false to read only." in TEXT
+    assert "confirmed" in inspect.signature(ENTRY.fable_consult).parameters
+
+
+def test_the_progress_interval_the_skill_states_is_the_code_default():
+    stated = re.findall(r"every (\d+) seconds", TEXT)
+    assert [float(seconds) for seconds in stated] == [ENTRY.PROGRESS_EVERY_S], stated
+
+
+def test_review_diff_never_resumes_as_the_skill_says_and_the_code_does(tmp_path):
+    assert "- `review_diff` never resumes." in TEXT
+    store = call_state.CallStateStore(tmp_path / "s.json")
+    store.record_pending("plan-one", role="plan", account="a")
+    with pytest.raises(errors.FableError) as refusal:
+        call_state.validate_resume(store, "plan-one", "review_diff")
+    assert refusal.value.error_class == "self_review"
