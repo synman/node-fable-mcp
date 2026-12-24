@@ -67,11 +67,15 @@ merely ranked last.
 
 from __future__ import annotations
 
+import logging
+
 import time
 from typing import Any
 
 from node_fable import account_snapshot, config
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 
 def _window_pct(windows, label: str) -> float | None:
@@ -227,6 +231,7 @@ def require_candidates(rows: list[dict]) -> list[dict]:
     """select(), raising a structured no_headroom error when empty."""
     candidates = select(rows)
     if not candidates:
+        log.warning("no eligible account rows=%d", len(rows))
         raise FableError(
             "no_headroom",
             "no eligible account: after allowlist ∩ live accounts, "

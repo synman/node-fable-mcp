@@ -63,6 +63,8 @@ that would take fable_consult down over a missing regen.
 
 from __future__ import annotations
 
+import logging
+
 import json
 import os
 from pathlib import Path
@@ -70,6 +72,8 @@ from pathlib import Path
 from node_fable import config
 from node_fable.errors import FableError
 from node_fable.source_files import source_digest
+
+log = logging.getLogger(__name__)
 
 # Servers NEVER granted, regardless of census content, are the ``excluded_servers``
 # setting. Tools NEVER granted, regardless of census content and regardless of
@@ -99,7 +103,8 @@ def _read_json(path: Path) -> dict | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+    except (ValueError, OSError) as exc:
+        log.warning("json file unreadable name=%s type=%s", path.name, type(exc).__name__)
         return None
     return data if isinstance(data, dict) else None
 

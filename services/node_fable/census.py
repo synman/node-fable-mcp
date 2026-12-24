@@ -89,8 +89,9 @@ change -- it does not gate any grant decision, per this lane's own bound
 
 from __future__ import annotations
 
+import logging
+
 import ast
-import contextlib
 import json
 import os
 import queue
@@ -103,6 +104,8 @@ from typing import Optional
 
 from node_fable import config, mcp_grant, settings
 from node_fable.source_files import iter_python_files as _iter_python_files, source_digest
+
+log = logging.getLogger(__name__)
 
 ENV_WORKSPACE_PATHS = settings.env_name("workspace_paths_path")
 
@@ -129,7 +132,8 @@ def load_workspace_registry() -> dict[str, Path]:
     registry: dict[str, Path] = {}
     try:
         text = workspace_paths_file().read_text(encoding="utf-8")
-    except OSError:
+    except OSError as exc:
+        log.debug("workspace paths file unread type=%s", type(exc).__name__)
         return registry
     for line in text.splitlines():
         line = line.strip()
@@ -221,6 +225,7 @@ def _decorator_name_kwarg(dec: ast.AST) -> Optional[str]:
             try:
                 value = ast.literal_eval(kw.value)
             except (ValueError, TypeError):
+                log.debug("tool name is not a literal")
                 return None
             return value if isinstance(value, str) else None
     return None
@@ -280,7 +285,7 @@ def _resolve_dict_like(
                 try:
                     result[kw.arg] = ast.literal_eval(kw.value)
                 except (ValueError, TypeError):
-                    pass
+                    log.debug("value is not a literal")
             return result
         return None
     if isinstance(node, ast.Dict):
@@ -294,10 +299,12 @@ def _resolve_dict_like(
             try:
                 key = ast.literal_eval(key_node)
             except (ValueError, TypeError):
+                log.debug("key is not a literal")
                 continue
             try:
                 result[key] = ast.literal_eval(value_node)
             except (ValueError, TypeError):
+                log.debug("value is not a literal, resolving")
                 nested = _resolve_dict_like(value_node, assigns, seen)
                 if nested is not None:
                     result[key] = nested
@@ -305,6 +312,7 @@ def _resolve_dict_like(
     try:
         value = ast.literal_eval(node)
     except (ValueError, TypeError):
+        log.debug("node is not a literal")
         return None
     return value if isinstance(value, dict) else None
 
@@ -460,6 +468,7 @@ def unreadable_registrations(path: Path) -> list[str]:
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
+        log.debug("source unparsed name=%s type=%s", path.name, type(exc).__name__)
         return [f"{path.name}:{getattr(exc, 'lineno', None) or 0} a file that cannot be parsed"]
     readable = _forwarded_registrations(tree)
     factories = _wrapper_factories(tree)
@@ -502,6 +511,7 @@ def _factory_uses_elsewhere(files: list[Path]) -> list[str]:
         try:
             trees[path] = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
+            log.debug("source unparsed name=%s", path.name)
             continue  # unreadable_registrations() already names it
     names = {name for tree in trees.values() for name in _wrapper_factories(tree)}
     found = []
@@ -535,7 +545,8 @@ def classify_file(path: Path) -> list[tuple[str, Optional[bool]]]:
     try:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
-    except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
+    except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
+        log.warning("source unparsed name=%s type=%s", path.name, type(exc).__name__)
         return []
     assigns = _build_module_level_assigns(tree)
     factories = _wrapper_factories(tree)
@@ -671,13 +682,16 @@ def _list_tools(proc: "subprocess.Popen[str]", timeout: float) -> Optional[list]
     threading.Thread(target=read, daemon=True).start()
     deadline = time.monotonic() + timeout
     try:
-        with contextlib.suppress(OSError):  # it may have exited before reading
+        try:
             proc.stdin.write("\n".join(json.dumps(m) for m in msgs) + "\n")
             proc.stdin.flush()
+        except OSError as exc:  # it may have exited before reading
+            log.debug("server took no request type=%s", type(exc).__name__)
         while True:
             try:
                 line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
+                log.warning("live tools list timed out")
                 proc.kill()
                 return None
             if line is None:
@@ -685,16 +699,20 @@ def _list_tools(proc: "subprocess.Popen[str]", timeout: float) -> Optional[list]
             try:
                 obj = json.loads(line)
             except ValueError:
+                log.debug("skipped a line that is not JSON")
                 continue
             if isinstance(obj, dict) and obj.get("id") == 2:
                 result = obj.get("result")
                 return (result.get("tools") or []) if isinstance(result, dict) else []
     finally:
-        with contextlib.suppress(OSError):
+        try:
             proc.stdin.close()
+        except OSError as exc:
+            log.debug("server input not closed type=%s", type(exc).__name__)
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
+            log.warning("server did not exit, killing it")
             proc.kill()
             proc.wait()
 
@@ -720,6 +738,7 @@ def measure_server_live(name: str, cfg: dict, timeout: float = 20.0) -> dict:
         return {"name": name, "failed": True, "reason": "not_a_local_stdio_server"}
     command = str(cfg["command"])
     args = [str(a) for a in (cfg.get("args") or [])]
+    log.info("live tools list server=%s", name)
     try:
         proc = subprocess.Popen(
             [command, *args],
@@ -727,6 +746,7 @@ def measure_server_live(name: str, cfg: dict, timeout: float = 20.0) -> dict:
             text=True, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
         )
     except OSError as exc:
+        log.warning("live tools list spawn failed server=%s type=%s", name, type(exc).__name__)
         return {"name": name, "failed": True, "reason": f"spawn_failed:{exc}"}
     tools = _list_tools(proc, timeout)
     if tools is None:
@@ -829,6 +849,8 @@ def write_census(census: Optional[dict] = None) -> Path:
     tmp = target.with_name(target.name + f".tmp{os.getpid()}")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
     os.replace(tmp, target)
+    log.info("census written reached=%d failed=%d",
+             len(data.get("servers_reached", ())), len(data.get("servers_failed", ())))
     return target
 
 

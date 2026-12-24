@@ -15,12 +15,16 @@ pairs) to replace them with a shared source.
 
 from __future__ import annotations
 
+import logging
+
 import ipaddress
 import json
 import re
 
 from node_fable import config
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 # Vocabulary the PROMPT BUILDER must not emit into constructed role prompts sent
 # to an external consumer account is the ``jargon_map`` setting: term ->
@@ -157,6 +161,7 @@ def scan_or_refuse(text: str) -> None:
         raise FableError("secret_refused", "scrub received a non-string prompt")
     for pattern, label in secret_patterns():
         if pattern.search(text):
+            log.warning("prompt refused, a secret pattern matched")
             raise FableError(
                 "secret_refused",
                 f"assembled prompt matches secret pattern class '{label}' — "
@@ -280,6 +285,7 @@ def alias_internal_names(text: str) -> str:
         try:
             ipaddress.IPv4Address(raw)
         except ValueError:
+            log.debug("a dotted number is not an address, kept")
             return raw
         if raw not in mapping:
             mapping[raw] = f"host-ip-{sum(1 for v in mapping.values() if v.startswith('host-ip-')) + 1}"

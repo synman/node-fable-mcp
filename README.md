@@ -137,6 +137,8 @@ explicit `[]` is the operator's deliberate choice of none.
 | `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per consultation, passed through `{budget_usd}` |
 | `timeout_s` | `NODE_FABLE_TIMEOUT_S` | `3600` | Subprocess timeout; on expiry the whole process group is killed (a `plan` at high effort died at an earlier 900s default with all work lost) |
 | `cooldown_s` | `NODE_FABLE_COOLDOWN_S` | `3600` | How long a rate-limited account is held out of the selector |
+| `log_level` | `NODE_FABLE_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO` or `WARNING`; read at start |
+| `log_switch` | `NODE_FABLE_LOG_SWITCH` | `$XDG_CONFIG_HOME/node-fable-mcp/log-switch`, else `~/.config/node-fable-mcp/log-switch` | File that changes the level of a running server |
 | `state_dir` | `NODE_FABLE_STATE_DIR` | `~/.node-fable-mcp` | Shared call-state, per-account locks and scratch directories |
 
 ### Accounts snapshot
@@ -179,6 +181,28 @@ a server's code. The check reads the local source, so it cannot see a remote
 server that runs a different build.
 
 A census written before version 2.0.4 grants nothing. Measure it again.
+
+## Logging
+
+The server and the census command log to stderr, where the client keeps a stdio
+server's log. A line carries names, codes, counts and times. It never carries a brief,
+a reply, a secret or an account address. An account shows as the first eight hex
+digits of the SHA-256 of its address.
+
+At `INFO` there is one line for each tool call, with its status, failure code and
+time, and one at the start and end of each consultation, with role, account, session,
+armed flag, return code and cost.
+
+To change the level of a running server, write the switch file. It is read on the next
+tool call. Remove the file to go back.
+
+```bash
+echo DEBUG > ~/.config/node-fable-mcp/log-switch
+rm ~/.config/node-fable-mcp/log-switch
+```
+
+A line reads `LEVEL [logger] [until=<ISO time>]`. A raised level ends by itself 60
+minutes after the file was written, unless `until=` gives another time.
 
 ## Usage
 
@@ -438,6 +462,8 @@ node-fable-mcp/
 │       ├── source_files.py      # a server's source files and their digest
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
+│       ├── logs.py              # the one logging setup
+│       ├── log_switch.py        # the level switch a running server re-reads
 │       ├── secret_patterns.py   # built-in secret patterns (replaceable by setting)
 │       ├── prompts.py           # role system-prompt builder
 │       ├── prompts/*.md         # the five role templates

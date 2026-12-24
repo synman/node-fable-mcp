@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 
+log = logging.getLogger("node_fable.sdk")
+
 try:
     from mcp.server.fastmcp import Context, FastMCP
 
     MCP_MAJOR = 1
 except ImportError:
+    log.debug("no 1.x server module, using the 2.x names")
     from mcp.server.mcpserver import Context
     from mcp.server.mcpserver import MCPServer as FastMCP
 

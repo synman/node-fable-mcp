@@ -24,7 +24,8 @@ SERVICES_DIR = Path(__file__).resolve().parent
 if str(SERVICES_DIR) not in sys.path:
     sys.path.insert(0, str(SERVICES_DIR))
 
-from node_fable import census  # noqa: E402
+from node_fable import census, logs  # noqa: E402
 
 if __name__ == "__main__":
+    logs.start()
     raise SystemExit(census.main())

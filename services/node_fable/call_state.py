@@ -74,6 +74,8 @@ Enforced resume rules (all fail closed):
 
 from __future__ import annotations
 
+import logging
+
 import fcntl
 import json
 import os
@@ -81,7 +83,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from node_fable import logs
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 _EMPTY_STATE: dict[str, Any] = {"sessions": {}, "cooldowns": {}}
 
@@ -122,8 +127,8 @@ class CallStateStore:
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
         try:
             os.chmod(self.path, 0o600)
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning("call-state file not made owner-only type=%s", type(exc).__name__)
         # a+ semantics preserved via the fd: created if missing, never
         # truncated on open.
         with os.fdopen(fd, "a+", encoding="utf-8") as fh:
@@ -223,6 +228,7 @@ class CallStateStore:
             data["cooldowns"][email] = time.time() + seconds
 
         self._with_locked_state(_mut, write=True)
+        log.warning("account cooling down account=%s seconds=%d", logs.account_tag(email), seconds)
 
     def cooldowns(self) -> dict[str, float]:
         """Live cooldowns only (expired entries pruned on read)."""

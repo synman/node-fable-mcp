@@ -6,9 +6,13 @@ that were measured.
 
 from __future__ import annotations
 
+import logging
+
 import hashlib
 import os
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # Directories never worth descending into: build/cache noise (never source),
 # and test suites -- a test fixture's own throwaway @mcp.tool()-shaped stub
@@ -37,7 +41,8 @@ def source_digest(root: Path) -> str:
     for path in iter_python_files(root):
         try:
             content = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
+        except OSError as exc:
+            log.warning("source file unreadable name=%s type=%s", path.name, type(exc).__name__)
             content = "unreadable"
         digest.update(f"{path.relative_to(root).as_posix()}\0{content}\0".encode())
     return digest.hexdigest()

@@ -23,12 +23,17 @@ anything else is a structured ``missing_dependency`` error. Nothing is guessed.
 
 from __future__ import annotations
 
+import logging
+
 import json
 import subprocess
+import time
 from dataclasses import dataclass
 
 from node_fable import config
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,11 @@ def parse_snapshot(text: str) -> AccountsSnapshot:
 def accounts_snapshot() -> AccountsSnapshot:
     """Run the configured accounts command and return its parsed snapshot (read-only)."""
     argv = config.accounts_command()
+    began = time.monotonic()
+
+    def failed(why: str) -> None:
+        log.warning("accounts command failed why=%s ms=%d", why, (time.monotonic() - began) * 1000)
+
     try:
         done = subprocess.run(
             argv,
@@ -105,13 +115,18 @@ def accounts_snapshot() -> AccountsSnapshot:
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as exc:
+        failed("timeout")
         raise FableError("missing_dependency", "the accounts command timed out") from exc
     except OSError as exc:
+        failed(type(exc).__name__)
         raise FableError(
             "missing_dependency", f"the accounts command could not start: {type(exc).__name__}"
         ) from exc
     if done.returncode != 0:
+        failed(f"exit_{done.returncode}")
         raise FableError(
             "missing_dependency", f"the accounts command exited {done.returncode}"
         )
-    return parse_snapshot(done.stdout)
+    snapshot = parse_snapshot(done.stdout)
+    log.info("accounts command ok accounts=%d ms=%d", len(snapshot.accounts), (time.monotonic() - began) * 1000)
+    return snapshot

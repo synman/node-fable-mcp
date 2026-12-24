@@ -9,10 +9,17 @@ depends on the machine is a setting (see the README's settings table).
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import inspect
 import json
+import logging
 import os
+import re
 import signal
 import sys
+import time
+import traceback
 from io import TextIOWrapper
 from pathlib import Path
 from typing import Annotated
@@ -28,10 +35,13 @@ from pydantic import Field
 
 import fable_sdk as sdk
 from fable_sdk import Context
-from node_fable import accounts, call_state, config, runner
+from node_fable import accounts, call_state, config, logs, runner
 from node_fable.errors import FableError
 
-__version__ = "2.2.1"
+switch = logs.start()  # before the SDK builds its server, which would set logging up itself
+log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
+
+__version__ = "2.3.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -86,7 +96,8 @@ def _server_build_sha() -> str | None:
         else:
             sha = head
         return sha[:12] or None
-    except Exception:
+    except Exception as exc:
+        log.warning("build sha unreadable type=%s", type(exc).__name__)
         return None
 
 
@@ -98,6 +109,70 @@ def _json(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, default=str)
 
 
+_CODE = re.compile(r"[A-Za-z0-9_]{1,40}")
+
+
+def _code(value) -> str:
+    """A status or failure code for a line. Anything that is not a short code is not written."""
+    if value is None:
+        return "-"
+    return value if isinstance(value, str) and _CODE.fullmatch(value) else "other"
+
+
+def _ms(start: float) -> int:
+    return int((time.monotonic() - start) * 1000)
+
+
+def _where(exc: BaseException) -> str:
+    """File and line of a raise, without the exception's own words."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    return f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "-"
+
+
+def _outcome(name: str, result: str, start: float) -> None:
+    """One line a call: the tool, its status and its failure code, never the brief or the reply."""
+    try:
+        payload = json.loads(result)
+        status = payload.get("status")
+        failure = payload.get("failure_class") or payload.get("error_class")
+    except (ValueError, TypeError, AttributeError) as exc:
+        log.debug("tool %s result unread type=%s", name, type(exc).__name__)
+        status, failure = "unread", None
+    log.log(logging.INFO if status == "ok" else logging.WARNING,
+            "tool %s status=%s failure=%s ms=%d", name, _code(status), _code(failure), _ms(start))
+
+
+def _logged(fn):
+    """Log every call of a tool, and read the log switch before it."""
+    name = fn.__name__
+
+    @contextlib.contextmanager
+    def timed():
+        switch.check()
+        start = time.monotonic()
+        try:
+            yield start
+        except BaseException as exc:
+            log.warning("tool %s failed type=%s ms=%d", name, type(exc).__name__, _ms(start))
+            raise
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def run(*args, **kwargs):
+            with timed() as start:
+                result = await fn(*args, **kwargs)
+            _outcome(name, result, start)
+            return result
+    else:
+        @functools.wraps(fn)
+        def run(*args, **kwargs):
+            with timed() as start:
+                result = fn(*args, **kwargs)
+            _outcome(name, result, start)
+            return result
+    return run
+
+
 async def _keep_reporting(ctx: Context) -> None:
     """Send progress while a consultation runs: a client may drop a stdio call that
     stays silent. The SDK sends nothing when the caller asked for no progress."""
@@ -107,7 +182,7 @@ async def _keep_reporting(ctx: Context) -> None:
             await anyio.sleep(PROGRESS_EVERY_S)
             await ctx.report_progress(anyio.current_time() - started, message="consultation running")
     except Exception as exc:  # a failed report never takes the consultation down
-        print(f"node-fable-mcp: progress stopped ({type(exc).__name__})", file=sys.stderr)
+        log.warning("progress reports stopped type=%s", type(exc).__name__)
 
 
 @mcp.tool(
@@ -119,6 +194,7 @@ async def _keep_reporting(ctx: Context) -> None:
         openWorldHint=True,
     )
 )
+@_logged
 async def fable_consult(
     role: Annotated[str, Field(description=(
         "One of adversarial_review, review_diff, plan, diagnose, implement. Sets the "
@@ -222,8 +298,10 @@ async def fable_consult(
                 )
             )
         except FableError as exc:
+            log.debug("tool fable_consult returns a refusal")
             return _json(exc.payload())
         except Exception as exc:  # fail closed, structured — never a raw traceback wall
+            log.error("tool fable_consult internal error type=%s at=%s", type(exc).__name__, _where(exc))
             return _json({
                 "status": "error",
                 "error_class": "internal_error",
@@ -254,6 +332,7 @@ async def fable_consult(
         openWorldHint=True,
     )
 )
+@_logged
 def fable_headroom() -> str:
     """Report per-account Fable eligibility; starts no consultation, spends no model money.
 
@@ -301,8 +380,10 @@ def fable_headroom() -> str:
             "selector_would_pick": candidates[0]["email"] if candidates else None,
         })
     except FableError as exc:
+        log.debug("tool fable_headroom returns a refusal")
         return _json(exc.payload())
     except Exception as exc:  # fail closed, structured
+        log.error("tool fable_headroom internal error type=%s at=%s", type(exc).__name__, _where(exc))
         return _json({
             "status": "error",
             "error_class": "internal_error",
@@ -326,6 +407,7 @@ async def _serve() -> None:
             async for line in anyio.wrap_file(TextIOWrapper(sys.stdin.buffer, encoding="utf-8")):
                 yield line
         finally:
+            log.info("stdin closed, stopping consultations")
             runner.shutdown()
 
     async with stdio_server(stdin=lines()) as (read, write):
@@ -335,10 +417,11 @@ async def _serve() -> None:
 
 def main() -> None:
     if SKILLS_NOT_SERVED:
-        print(f"node-fable-mcp: skills not served ({SKILLS_NOT_SERVED})", file=sys.stderr)
+        log.warning("skills not served (%s)", SKILLS_NOT_SERVED)
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), _stop_on_signal)
+    log.info("started version=%s build=%s", __version__, _SERVER_BUILD_SHA)
     anyio.run(_serve)
 
 

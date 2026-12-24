@@ -15,10 +15,14 @@ even when it equals the default (runner.py).
 
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 
 from node_fable import config, scrub
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 ROLES = ("adversarial_review", "review_diff", "plan", "diagnose", "implement")
 

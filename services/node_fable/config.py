@@ -9,12 +9,16 @@ FableError("not_configured") naming the setting, and the call spends nothing.
 
 from __future__ import annotations
 
+import logging
+
 import json
 import os
 from pathlib import Path
 
 from node_fable import settings
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 ENV_ACCOUNTS = settings.env_name("accounts")
 ENV_SECRET_PATTERNS_PATH = settings.env_name("secret_patterns_path")
@@ -47,6 +51,7 @@ DEFAULT_SOURCE_ROOTS_PATH = "~/.node-fable-mcp/workspace-paths"
 
 
 def _not_configured(key: str, what: str) -> FableError:
+    log.warning("setting not configured key=%s", key)
     return FableError(
         "not_configured",
         f"{settings.env_name(key)} (setting '{key}') is not set — {what} The call "

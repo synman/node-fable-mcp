@@ -115,6 +115,8 @@ an orphaned Fable call bills real dollars.
 
 from __future__ import annotations
 
+import logging
+
 import fcntl
 import json
 import os
@@ -127,8 +129,10 @@ import tempfile
 import time
 import uuid
 
-from node_fable import account_snapshot, accounts, call_state, config, mcp_grant, prompts, scrub
+from node_fable import account_snapshot, accounts, call_state, config, logs, mcp_grant, prompts, scrub
 from node_fable.errors import FableError
+
+log = logging.getLogger(__name__)
 
 # The valid model ids are the ``models`` setting (a JSON list), and the default
 # is the ``default_model`` setting (else the first listed). A caller-supplied
@@ -599,6 +603,7 @@ def cancel(call: Call) -> None:
     with _CHILD_LOCK:
         call.cancelled = True
         procs = [p for p, owner in _LIVE.items() if owner is call]
+    log.info("consultation cancelled running=%d", len(procs))
     for proc in procs:
         _kill_process_group(proc)
 
@@ -614,8 +619,8 @@ def shutdown() -> None:
             if proc.returncode is None:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
+                except (ProcessLookupError, PermissionError) as exc:
+                    log.debug("shutdown kill skipped type=%s", type(exc).__name__)
 
 
 def _kill_process_group(proc: subprocess.Popen) -> None:
@@ -623,9 +628,11 @@ def _kill_process_group(proc: subprocess.Popen) -> None:
     if proc.returncode is not None:
         return  # reaped: its id may already name something else
     pgid = proc.pid  # start_new_session makes the child its own group leader
+    log.info("stopping consultation process group=%d", pgid)
     try:
         os.killpg(pgid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
+    except (ProcessLookupError, PermissionError) as exc:
+        log.debug("process group=%d not signalled type=%s", pgid, type(exc).__name__)
         return
     deadline = time.time() + _KILL_GRACE_S
     while time.time() < deadline:
@@ -634,15 +641,15 @@ def _kill_process_group(proc: subprocess.Popen) -> None:
         time.sleep(0.1)
     try:
         os.killpg(pgid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+    except (ProcessLookupError, PermissionError) as exc:
+        log.debug("process group=%d not killed type=%s", pgid, type(exc).__name__)
     # Reap the direct child after a hard kill — a long-lived MCP server
     # process would otherwise accumulate one zombie per hard-killed
     # consultation (review finding).
     try:
         proc.wait(timeout=1.0)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("process group=%d not reaped type=%s", pgid, type(exc).__name__)
 
 
 def _spawn(argv: list[str], brief: str, cwd: str, timeout: float) -> tuple[int, str, str, bool]:
@@ -656,6 +663,7 @@ def _spawn(argv: list[str], brief: str, cwd: str, timeout: float) -> tuple[int, 
     try:
         with _CHILD_LOCK:
             if _shutting_down or (call is not None and call.cancelled):
+                log.info("consultation cancelled before launch")
                 return -1, "", "cancelled before launch", False
             try:
                 proc = subprocess.Popen(
@@ -669,12 +677,15 @@ def _spawn(argv: list[str], brief: str, cwd: str, timeout: float) -> tuple[int, 
                     text=True,
                 )
             except OSError as exc:
+                log.warning("consultation command did not launch type=%s", type(exc).__name__)
                 return 127, "", f"failed to launch the consultation command: {exc}", False
             _LIVE[proc] = call
         try:
             stdout, stderr = proc.communicate(input=brief, timeout=timeout)
+            log.debug("consultation command exit rc=%s", proc.returncode)
             return proc.returncode, stdout, stderr, False
         except subprocess.TimeoutExpired:
+            log.warning("consultation command timed out after_s=%s", timeout)
             return -1, "", f"timeout after {timeout}s", True
     finally:
         if proc is not None:
@@ -778,7 +789,8 @@ def classify(
     data = None
     try:
         data = json.loads(stdout) if stdout and stdout.strip() else None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError) as exc:
+        log.debug("command output is not JSON type=%s", type(exc).__name__)
         data = None
     if not isinstance(data, dict):
         if _RATE_LIMIT_RE.search(blob):
@@ -1083,10 +1095,23 @@ def _attempt(
                     if direct
                     else build_argv(account=account, **argv_kwargs)
                 )
+                line = "role=%s account=%s session=%s armed=%s" % (
+                    role, logs.account_tag(account), mint_id, confirmed,
+                )
+                log.info("consultation start %s model=%s effort=%s git_write=%s direct=%s resume=%s",
+                         line, model, effort, git_write_override, direct, bool(session_id))
+                began = time.monotonic()
                 rc, out, err, timed_out = _spawn(argv, brief, scratch, config.timeout_s())
-                return classify(
+                payload = classify(
                     rc, out, err, timed_out, account=account, model=model, session_id=mint_id,
                 )
+                data = payload.get("data")
+                cost = data.get("total_cost_usd") if isinstance(data, dict) else None
+                log.log(logging.INFO if payload.get("status") == "ok" else logging.WARNING,
+                        "consultation end %s rc=%s status=%s failure=%s cost_usd=%s ms=%d",
+                        line, rc, payload.get("status"), payload.get("failure_class"),
+                        cost if isinstance(cost, (int, float)) else "-", (time.monotonic() - began) * 1000)
+                return payload
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
         finally:
@@ -1325,6 +1350,7 @@ def consult(
                 return payload
             # UNARMED only: rate_limited moves to the next candidate.
             attempts.append(payload)
+            log.warning("rate limited, trying the next account account=%s", logs.account_tag(account))
             continue
         _record(payload, account)
         if payload["status"] == "ok":
