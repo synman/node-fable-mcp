@@ -7,6 +7,7 @@ tool lists through the environment, nothing else.
 """
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -15,6 +16,10 @@ import pytest
 _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
     sys.path.insert(0, str(_SERVICES))
+
+# A run can start with the interrupt signal blocked, inherited from what started it. The block passes to every
+# child, and a test that sends the signal then fails with nothing wrong in the program.
+signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
 
 # Captured at import, before any fixture clears the environment: the live tests (which spend
 # real money) read the operator's own config only from the path named here, and only when
