@@ -269,7 +269,7 @@ answer then carries one more field:
 ```
 
 `fields` names each part that was cut, by its path in the answer. `of` is `rows`, `characters` or `keys`. The path `*`
-means only the short values were kept. Any other count in the answer was taken before the cut. The whole reply
+means whole fields were left out, the largest first. A name with `.`, `[`, `]`, `*` or a quote in it is shown as `["name"]`. Any other count in the answer was taken before the cut. The whole reply
 of a consultation stays in the transcript of its `session_id`, under the account that ran it, so read it there and do not
 pay for the call again. The code is `services/node_fable/answer_size.py`.
 

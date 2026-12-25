@@ -14,9 +14,9 @@ log = logging.getLogger(__name__)
 
 LIMIT_BYTES = 1_000_000  # of one answer as sent
 ERROR_CHARS = 4_000
-_MANY_KEYS = 64
-_SHORT = 200  # a value this small is never cut
-_ROUNDS = 200
+_FRAME = 512  # of the message around the answer
+_SHORT = 1_000  # sent bytes: no top field is cut below this, and the short values are under it
+_ROUNDS = 40
 NOTE = (
     "This answer was too large to send whole. `fields` names each part that was cut, with its full "
     "count and how much is shown. Any other count in this answer was taken before the cut. Narrow a "
@@ -26,7 +26,7 @@ NOTE = (
 
 def sent_bytes(text: str) -> int:
     """The bytes of ``text`` in the message: it goes out twice, as text and as structured content, with its quotes escaped."""
-    return 2 * len(json.dumps(text, ensure_ascii=False).encode("utf-8", "surrogatepass")) + 512
+    return 2 * len(json.dumps(text, ensure_ascii=False).encode("utf-8", "surrogatepass")) + _FRAME
 
 
 def fit_error(text: str) -> str:
@@ -34,83 +34,132 @@ def fit_error(text: str) -> str:
 
 
 def fit(text: str, note: str = NOTE, limit: int = LIMIT_BYTES) -> str:
-    """``text`` itself when it fits, else the same JSON object cut to fit, with ``answer_cut``."""
+    """``text`` itself when it fits, else the same JSON object cut to fit, with ``answer_cut``.
+
+    The tool has done its work by now, so nothing here may raise: an error would hide how the call ended.
+    """
     size = sent_bytes(text)
     if size <= limit:
         return text
+    disclosure = {"note": note, "full_bytes": size, "limit_bytes": limit, "fields": {}}
+    body: dict = {"result": text}
     try:
-        body = json.loads(text)
-    except ValueError as kept_error:
-        log.debug("fit kept %s", type(kept_error).__name__)
-        body = text
-    if not isinstance(body, dict):
-        body = {"result": body}
-    cut: dict = {}
-    disclosure = {"note": note, "full_bytes": size, "limit_bytes": limit, "fields": cut}
-    now = size
-    for _ in range(_ROUNDS):
-        if not _shorten(body, min(limit / now, 0.95), cut):
+        try:
+            body = json.loads(text)
+        except ValueError as kept_error:
+            log.debug("fit kept %s", type(kept_error).__name__)
+        if not isinstance(body, dict):
+            body = {"result": body}
+        room = limit - _FRAME - _cost(disclosure)
+        for rounds in range(1, _ROUNDS + 1):
+            shorter, disclosure["fields"] = _cut_top(body, room)
+            answer = json.dumps({**shorter, "answer_cut": disclosure})
+            now = sent_bytes(answer)
+            if now <= limit:
+                log.warning("answer cut bytes=%d sent=%d fields=%d rounds=%d", size, now, len(disclosure["fields"]), rounds)
+                return answer
+            room = min(room - (now - limit), room * 9 // 10)  # the names of what was cut take room too
+    except Exception as failed:  # noqa: BLE001 - see the docstring
+        log.warning("answer cut failed %s", type(failed).__name__)
+    return _short_values(body, disclosure, limit)
+
+
+def _short_values(body, disclosure: dict, limit: int) -> str:
+    """The fields that say how the call ended, and none of the long ones."""
+    log.warning("answer cut to its short values bytes=%d", disclosure["full_bytes"])
+    short, room = {}, limit // 2
+    for key, value in body.items() if isinstance(body, dict) else ():
+        if isinstance(value, (str, int, float, bool, type(None))) and _cost(key) + _cost(value) <= min(_SHORT, room):
+            short[key] = value
+            room -= _cost(key) + _cost(value) + _JOIN
+    disclosure["fields"] = {"*": {"total": len(body), "shown": len(short), "of": "keys"}}
+    return json.dumps({**short, "answer_cut": disclosure})
+
+
+_JOIN = 8  # sent bytes of the ": " and ", " around one value
+
+
+def _cost(node) -> int:
+    """What ``node`` adds to ``sent_bytes`` as a part of the answer."""
+    text = json.dumps(node)
+    return 2 * (len(text) + text.count('"') + text.count("\\"))
+
+
+def _named(path: str, key) -> str:
+    if isinstance(key, int):
+        return f"{path}[{key}]"
+    if key and len(key) <= 100 and not set(key) & set('.[]"*'):
+        return f"{path}.{key}" if path else key
+    return f"{path}[{json.dumps(key[:100])}]"
+
+
+def _cut_top(body: dict, room: int) -> tuple[dict, dict]:
+    """``body`` in ``room`` sent bytes, and the name of each part that was cut.
+
+    Every field stays and the largest are cut to one common size. When there are too many fields for
+    that, the largest are left out.
+    """
+    costs = {key: _cost(value) for key, value in body.items()}
+    left = room - sum(_cost(key) + _JOIN for key in body)
+    share = 0
+    for waiting, cost in zip(range(len(costs), 0, -1), sorted(costs.values())):
+        share = left // waiting
+        if cost > share:
             break
-        answer = json.dumps({**body, "answer_cut": disclosure})
-        now = sent_bytes(answer)
-        if now <= limit:
-            log.warning("answer cut bytes=%d sent=%d fields=%d", size, now, len(cut))
-            return answer
-    # Nothing left to shorten: keep the short values, which say how the call ended.
-    short = {k: v for k, v in body.items() if len(k) <= 100 and _size(v) <= _SHORT}
-    disclosure["fields"] = {"*": {"total": len(body), "shown": min(len(short), _MANY_KEYS), "of": "keys"}}
-    log.warning("answer cut to its short values bytes=%d", size)
-    return json.dumps({**dict(list(short.items())[:_MANY_KEYS]), "answer_cut": disclosure})
-
-
-def _size(node) -> int:
-    return len(json.dumps(node))
-
-
-def _shorten(body: dict, share: float, cut: dict) -> bool:
-    """Cut the one part that holds most of ``body`` to about ``share`` of its size. False when none can be cut."""
-    parent, key, node, path = None, None, body, ""
-    while isinstance(node, (dict, list)) and node:
-        items = list(node.items() if isinstance(node, dict) else enumerate(node))
-        sizes = [_size(value) for _, value in items]
-        heaviest = max(range(len(items)), key=sizes.__getitem__)
-        few_fields = node is body and len(items) <= _MANY_KEYS
-        if not few_fields and sizes[heaviest] * 2 <= _size(node):
-            break  # many parts of a like size: cut their number
-        parent, (key, node) = node, items[heaviest]
-        path = f"{path}[{key}]" if isinstance(parent, list) else f"{path}.{key[:100]}".lstrip(".")
-    if not isinstance(node, (dict, list, str)) or _size(node) <= _SHORT:
-        return False
-    if isinstance(node, str):
-        keep, unit = int(len(node) * share), "characters"
-        shorter = node[:keep]
-    else:
-        room, keep, unit = _size(node) * share, 0, "keys" if isinstance(node, dict) else "rows"
-        for item in node.items() if isinstance(node, dict) else node:
-            room -= _size(item) + 2
-            if room < 0:
+        left -= cost
+    cuts: dict = {}
+    if share < _SHORT:
+        kept, left = set(), room
+        for key in sorted(body, key=lambda k: costs[k] + _cost(k)):
+            left -= costs[key] + _cost(key) + _JOIN
+            if left < 0:
                 break
-            keep += 1
-        if isinstance(node, list):
-            keep = max(keep, 1)  # one row too large for the room is shortened itself next
-        shorter = dict(list(node.items())[:keep]) if isinstance(node, dict) else node[:keep]
-    if len(shorter) == len(node):
-        return False
-    first = cut.get(path, {}).get("total", len(node))
-    for gone in [p for p in cut if p.startswith((f"{path}[", f"{path}."))]:
-        if not _still_there(shorter, gone[len(path):]):
-            del cut[gone]
-    cut[path] = {"total": first, "shown": len(shorter), "of": unit}
-    if parent is None:
-        body.clear()
-        body.update(shorter)
-    else:
-        parent[key] = shorter
-    return True
+            kept.add(key)
+        if len(kept) < len(body):
+            cuts["*"] = {"total": len(body), "shown": len(kept), "of": "keys"}
+        return {key: value for key, value in body.items() if key in kept}, cuts
+    shorter = {}
+    for key, value in body.items():
+        shorter[key], inner = _cut(value, share, _named("", key)) if costs[key] > share else (value, [])
+        for path, what in inner:
+            same = sum(1 for known in cuts if known == path or known.startswith(f"{path}#"))
+            cuts[f"{path}#{same + 1}" if same else path] = what
+    return shorter, cuts
 
 
-def _still_there(node, rest: str) -> bool:
-    """Whether the first step of ``rest``, such as ``[3].body``, is still inside a shortened ``node``."""
+def _cut(node, room: int, path: str) -> tuple[object, list]:
+    """``node``, which costs over ``room``, cut to about that, with ``(path, counts)`` of each part cut."""
+    if isinstance(node, str):
+        keep = len(node) * max(room, 0) // _cost(node)
+        while keep and _cost(node[:keep]) > room:
+            keep = keep * 9 // 10
+        return node[:keep], [(path, {"total": len(node), "shown": keep, "of": "characters"})]
+    if not isinstance(node, (dict, list)) or not node:
+        return node, []
+    keys = list(node) if isinstance(node, dict) else list(range(len(node)))
+    extra = [_JOIN + (_cost(key) if isinstance(node, dict) else 0) for key in keys]
+    costs = [_cost(node[key]) + more for key, more in zip(keys, extra)]
+    total, heaviest = sum(costs), max(range(len(keys)), key=costs.__getitem__)
+    parts, inner = {}, {}
+
+    def shorten(at: int, share: int) -> None:
+        parts[at], inner[at] = _cut(node[keys[at]], share - extra[at], _named(path, keys[at]))
+        costs[at] = _cost(parts[at]) + extra[at]
+
+    if costs[heaviest] * 2 > total:  # one part holds most of it: cut that one and keep the rest
+        shorten(heaviest, max(room - (total - costs[heaviest]), room // 2))
+    if costs[0] > room and 0 not in parts:
+        shorten(0, room)
+    keep, left = 0, room
+    for cost in costs:
+        left -= cost
+        if left < 0:
+            break
+        keep += 1
     if isinstance(node, list):
-        return int(rest[1:rest.index("]")]) < len(node)
-    return any(rest == f".{k[:100]}" or rest.startswith((f".{k[:100]}.", f".{k[:100]}[")) for k in node)
+        keep = max(keep, 1)
+    kept = [(key, parts.get(at, node[key])) for at, key in enumerate(keys[:keep])]
+    named = [entry for at, entries in inner.items() if at < keep for entry in entries]
+    if keep < len(keys):
+        named.insert(0, (path, {"total": len(keys), "shown": keep, "of": "keys" if isinstance(node, dict) else "rows"}))
+    return dict(kept) if isinstance(node, dict) else [value for _, value in kept], named

@@ -173,3 +173,64 @@ def test_an_answer_with_nothing_to_shorten_keeps_its_short_values():
     assert answer["status"] == "written" and set(answer) == {"status", "answer_cut"}
     assert answer["answer_cut"]["fields"] == {"*": {"total": 2, "shown": 1, "of": "keys"}}
     assert answer_size.sent_bytes(text) < 10_000
+
+
+def test_a_name_that_looks_like_a_path_does_not_break_the_cut():
+    long = ["x" * 90] * 9_000
+    for name in ("a[b]", "a[", "a.b", "a[0]", "", "*"):
+        answer = _cut({"status": "ok", name: long, "a": long})
+        assert answer["status"] == "ok"
+        assert list(answer["answer_cut"]["fields"]) == [f'["{name}"]', "a"], name
+
+
+def test_two_long_names_with_the_same_start_are_each_named():
+    same = "k" * 100
+    answer = _cut({f"{same}1": "x" * 1_000_000, f"{same}2": "x" * 2_000_000})
+    assert sorted(part["total"] for part in answer["answer_cut"]["fields"].values()) == [1_000_000, 2_000_000]
+
+
+@pytest.mark.parametrize("count", [63, 500])
+def test_many_lists_of_one_size_all_stay_and_are_cut_in_a_few_rounds(count, caplog):
+    with caplog.at_level("WARNING"):
+        answer = _cut({"status": "ok", **{f"f{n}": ["x" * 90] * 400 for n in range(count)}})
+    fields = answer["answer_cut"]["fields"]
+    assert len(fields) == count and answer["status"] == "ok"
+    assert all(fields[name] == {"total": 400, "shown": len(answer[name]), "of": "rows"} for name in fields)
+    assert all(answer[name] for name in fields)
+    assert int(caplog.messages[-1].rsplit("rounds=", 1)[1]) <= 4
+    assert answer_size.sent_bytes(json.dumps(answer)) > answer_size.LIMIT_BYTES * 0.7
+
+
+def test_with_too_many_fields_the_largest_go_and_how_it_ended_stays():
+    answer = _cut({**{f"f{n}": "x" * 90 for n in range(20_000)}, "status": "written"})
+    assert answer["status"] == "written"
+    assert answer["answer_cut"]["fields"] == {"*": {"total": 20_001, "shown": len(answer) - 1, "of": "keys"}}
+    assert len(answer) > 2_000
+
+
+def test_a_large_first_row_beside_a_larger_one_is_cut_too():
+    answer = _cut({"rows": ["x" * 2_000_000, "x" * 5_000_000]})
+    assert answer["answer_cut"]["fields"]["rows[0]"]["shown"] == len(answer["rows"][0]) > 100_000
+
+
+def test_one_huge_row_gives_way_to_the_many_small_ones():
+    answer = _cut({"rows": [{"body": "x" * 3_000_000}] + [{"id": n, "text": "y" * 200} for n in range(1_000)]})
+    assert len(answer["rows"]) == 1_001
+    assert list(answer["answer_cut"]["fields"]) == ["rows[0].body"]
+
+
+@pytest.mark.parametrize("error", [ValueError, RecursionError, KeyError])
+def test_a_failure_in_the_cut_still_says_how_the_call_ended(monkeypatch, error):
+    def fail(*args):
+        raise error("planted")
+
+    monkeypatch.setattr(answer_size, "_cut_top", fail)
+    answer = _cut({"status": "written", "id": "abc", "count": 2, "rows": ["x" * 90] * 9_000, "text": "y" * 5_000})
+    assert {k: v for k, v in answer.items() if k != "answer_cut"} == {"status": "written", "id": "abc", "count": 2}
+    assert answer["answer_cut"]["fields"] == {"*": {"total": 5, "shown": 3, "of": "keys"}}
+
+
+def test_an_answer_nested_too_deep_to_read_does_not_raise():
+    text = '{"status": "ok", "a": ' + "[" * 200_000 + "]" * 200_000 + "}"
+    small = json.loads(answer_size.fit(text, limit=20_000))
+    assert small["answer_cut"]["full_bytes"] == answer_size.sent_bytes(text)
