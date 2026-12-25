@@ -12,6 +12,9 @@ Entry points with no decorator have readers of their own: programs (`unlogged_ma
 registered by a call (`unlogged_registered`) and HTTP `do_*` methods (`unlogged_http_handlers`).
 A wrapper installed by a call covers entries only while the install is unconditional
 (`covered_by_install`). A helper that writes a line for its caller counts when `line_writers` names it.
+Every logger a file writes a line through has a name that a switch of the product raises
+(`loggers_out_of_reach`, with `switch_packages` for what each switch raises). A program file's
+`__name__` is `__main__`, and a script's is its bare name, so neither is such a name.
 
 No log grows for ever: `unbounded_sinks` names each place a file grows with no cap, and
 `bound_settings` the size cap, kept count and age settings the code names. `log_files` names the
@@ -25,6 +28,7 @@ cannot resolve is not seen, and it does not follow a call into another file.
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import re
 import subprocess
@@ -138,8 +142,14 @@ def _walk(node: ast.AST) -> list[ast.AST]:
     return kept
 
 
+@functools.lru_cache(maxsize=1024)
+def _parsed(text: str, name: str) -> ast.Module:
+    """One tree for one text, since a fitted test runs a dozen checks over the same files."""
+    return ast.parse(text, filename=name)
+
+
 def _tree(root: Path, name: str) -> ast.Module:
-    return ast.parse((Path(root) / name).read_text(encoding="utf-8"), filename=name)
+    return _parsed((Path(root) / name).read_text(encoding="utf-8"), name)
 
 
 def _is_get_logger(node: ast.AST) -> bool:
@@ -662,6 +672,103 @@ def unlogged_mains(root: Path, files: list[str], *, line_writers: frozenset[str]
             for guard in _main_guards(tree)
             if not _reaches_a_line(tree, guard.body, calls)
         ]
+    return out
+
+
+def switch_packages(root: Path, files: list[str]) -> set[str]:
+    """The logger names the product's own switches raise, as each `Switch(...)` call spells them: its
+    `package=` and every name in its `libraries=`. A module's own string constant is read too."""
+    out: set[str] = set()
+    for name in files:
+        tree = _tree(root, name)
+        constants = _string_constants(tree)
+        for node in _walk(tree):
+            if not (isinstance(node, ast.Call) and _last_name(node.func) == "Switch"):
+                continue
+            for word in node.keywords:
+                given = [word.value] if word.arg == "package" else []
+                if word.arg == "libraries" and isinstance(word.value, (ast.Tuple, ast.List)):
+                    given = list(word.value.elts)
+                out |= {text for text in (_spelled(value, None, constants) for value in given) if text}
+    return out
+
+
+def _own_name(name: str, tree: ast.Module, reach: tuple[str, ...]) -> str | None:
+    """What `__name__` is in a file: "__main__" in a program, else its dotted place, counted from the
+    folders of a reach name when they are in its path, and its bare name when they are not. None for
+    an `__init__.py` at the root, whose name is the folder's."""
+    path = Path(name)
+    if _main_guards(tree) or path.name == "__main__.py":
+        return "__main__"
+    parts = [*path.parts[:-1], *([] if path.stem == "__init__" else [path.stem])]
+    for top in (one.split(".") for one in sorted(reach)):
+        for at in range(len(parts) - len(top) + 1):
+            if parts[at : at + len(top)] == top:
+                return ".".join(parts[at:])
+    return parts[-1] if parts else None
+
+
+def _spelled(node: ast.AST, own: str | None, constants: dict[str, str]) -> str | None:
+    """The text an expression spells, with `__name__` read as `own`, or None when the source does not say."""
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name):
+        return own if node.id == "__name__" else constants.get(node.id)
+    if isinstance(node, ast.FormattedValue):
+        plain = node.conversion == -1 and node.format_spec is None
+        return _spelled(node.value, own, constants) if plain else None
+    if isinstance(node, ast.JoinedStr):
+        pieces = [_spelled(part, own, constants) for part in node.values]
+        return None if None in pieces else "".join(pieces)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        left, right = _spelled(node.left, own, constants), _spelled(node.right, own, constants)
+        if left is None or right is None:
+            return None
+        if isinstance(node.op, ast.Add):
+            return left + right
+        return left.replace("%s", right) if left.count("%") == 1 and "%s" in left else None
+    return None
+
+
+def loggers_out_of_reach(root: Path, files: list[str], reach: tuple[str, ...]) -> list[str]:
+    """Each `getLogger` call that its file writes a line through, whose name no name in `reach` holds.
+
+    `reach` is what the product's switches raise: the package, each listed library, and the package of
+    any other program's switch (`switch_packages`). With the root at WARNING, an INFO or DEBUG line
+    through any other logger is dropped and no switch line turns it on.
+
+    A name is read as the source spells it: a string, a module's string constant, and the `+`, `%s`
+    and f-string forms of them. `__name__` is "__main__" in a program file, one with a `__main__`
+    guard or a `__main__.py`, since that is its name when run with `-m` or by its path. In any other
+    file it is the file's dotted place, which a reach name holds only when that name's folders are in
+    the file's path: a script outside the package is its bare name. No name, or None, is the root
+    logger, which no switch line raises. A logger that is only set up and never written through is
+    not reported, and neither is a name the source does not spell.
+    """
+    out = []
+    for name in files:
+        tree = _tree(root, name)
+        own, constants = _own_name(name, tree, reach), _string_constants(tree)
+        made: dict[str, list[ast.Call]] = {}
+        for node in _walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and _is_get_logger(node.value):
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if _last_name(target):
+                        made.setdefault(_last_name(target), []).append(node.value)
+        written: set[int] = set()
+        for call in log_calls(tree):
+            written |= {id(one) for one in made.get(_last_name(getattr(call.func, "value", None)), [])}
+        for node in _walk(tree):  # `getLogger("x").info(...)`: made and written through at once
+            if isinstance(node, ast.Attribute) and node.attr in LOG_METHODS and _is_get_logger(node.value):
+                written.add(id(node.value))
+        for node in _walk(tree):
+            if not (_is_get_logger(node) and id(node) in written):
+                continue
+            given = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "name")]
+            rooted = not given or (isinstance(given[0], ast.Constant) and given[0].value is None)
+            said = "" if rooted else _spelled(given[0], own, constants)
+            if said is not None and not any(said == one or said.startswith(one + ".") for one in reach):
+                out.append(f"{name}:{node.lineno}")
     return out
 
 
