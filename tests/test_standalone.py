@@ -20,6 +20,7 @@ them still trips.
 from __future__ import annotations
 
 import ast
+import functools
 import re
 import subprocess
 import sys
@@ -55,6 +56,7 @@ _OWN = re.compile("|".join(re.escape(w) for w in OWN_WORDS), re.I)
 SKIP_DIRS = {".git", "node_modules", "dist", "__pycache__", ".pytest_cache", ".ruff_cache", ".test-artifacts"}
 
 
+@functools.cache
 def tracked_files() -> list[Path]:
     res = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True)
     if res.returncode == 0 and res.stdout:
