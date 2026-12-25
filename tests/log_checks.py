@@ -800,10 +800,13 @@ def _read_log(log_file) -> tuple[bytes, int | None]:
 _CLOSE_GRACE = 5.0  # seconds a child has to exit after its stdin closed, when the time limit is already spent
 
 
-def _request_ids(stdin: str) -> set:
-    """The ids of the JSON-RPC requests among the lines of `stdin`: an object with a `method` and an `id`."""
+def _request_ids(stdin: str | None) -> set:
+    """The ids of the JSON-RPC requests among the lines of `stdin`: an object with a `method` and an `id`.
+
+    A fitted test may give None for a program that reads no stdin: that holds no request.
+    """
     ids = set()
-    for line in stdin.splitlines():
+    for line in (stdin or "").splitlines():
         try:
             message = json.loads(line)
         except ValueError:
@@ -813,7 +816,7 @@ def _request_ids(stdin: str) -> set:
     return ids
 
 
-def _answer_id(line: str):
+def _answer_id(line: str | bytes):
     """The id that a line of stdout answers, or None when the line is no JSON-RPC answer."""
     try:
         message = json.loads(line)
@@ -824,15 +827,88 @@ def _answer_id(line: str):
     return message.get("id") if isinstance(message.get("id"), (int, str)) else None
 
 
-def _served(argv, stdin: str, env, timeout: float) -> tuple[subprocess.CompletedProcess, list]:
+_PING_ID = 987654321  # the id of the one request a check adds: far from any id a fitted test sends
+
+
+def _ping(taken: set) -> tuple[int, str]:
+    """A `ping` request with an id that none of `taken` holds, as one line."""
+    one = _PING_ID
+    while one in taken:
+        one += 1
+    return one, json.dumps({"jsonrpc": "2.0", "id": one, "method": "ping"}) + "\n"
+
+
+class _Answers:
+    """A child's stdout and stderr, read to their ends on two threads, and the ids answered so far.
+
+    An answer is a line of stdout with an `id` and a `result` or an `error`.
+    """
+
+    def __init__(self, child: subprocess.Popen):
+        self.out: list = []
+        self.err: list = []
+        self.closed = False  # the child closed its stdout: no answer can come any more
+        self.ping = None  # the id of the ping that was sent, if one was
+        self._seen: set = set()
+        self._moved = threading.Condition()
+        self._child = child
+        self._readers = [threading.Thread(target=one, daemon=True) for one in (self._answers, self._errors)]
+        for one in self._readers:
+            one.start()
+
+    def _answers(self):
+        for line in self._child.stdout:
+            with self._moved:
+                self.out.append(line)
+                self._seen.add(_answer_id(line))
+                self._moved.notify_all()
+        with self._moved:
+            self.closed = True
+            self._moved.notify_all()
+
+    def _errors(self):
+        self.err.append(self._child.stderr.read())
+
+    def wait(self, ids: set, deadline: float) -> set:
+        """Wait until each of `ids` is answered, the child closes its stdout, or `deadline`. Returns the ids not answered."""
+        with self._moved:
+            self._moved.wait_for(lambda: self.closed or ids <= self._seen, max(0.0, deadline - time.monotonic()))
+            return set(ids) - self._seen
+
+    def past_everything(self, owed: set, send, deadline: float) -> set:
+        """Wait for the answers to `owed`, then for the answer to one `ping` more. Returns the ids of `owed` not answered.
+
+        A server may still be sending when the last request is answered: a line it could not use makes it
+        send a notification, which has no id to wait for. So once every request is answered, `send` is
+        given one `ping` request, and its answer shows the server is past all it was sent before. A
+        server that does not know `ping` answers with an error, which is an answer. The ping is not sent
+        when a request stays unanswered or the child closed its stdout.
+        """
+        unanswered = self.wait(owed, deadline)
+        if not unanswered and not self.closed:
+            one, line = _ping(owed)
+            with suppress(OSError, ValueError):  # a child that exited breaks the pipe
+                send(line)
+                self.wait({one}, deadline)
+            self.ping = one
+        return unanswered
+
+    def join(self) -> None:
+        for one in self._readers:
+            one.join(5)
+
+
+def _served(argv, stdin: str | None, env, timeout: float) -> tuple[subprocess.CompletedProcess, list]:
     """Run a child on `stdin` and close its stdin only once every request in it is answered.
 
     A server stops what it is still serving when its stdin closes, and can exit with an error for it.
     So a run that sends its requests and closes at once passes or fails by how busy the node is. Each
     line of `stdin` that is a JSON-RPC request, an object with a `method` and an `id`, is owed an
     answer: a line of stdout with that `id` and a `result` or an `error`. The wait ends when each has
-    its answer, when the child closes its stdout, or at `timeout`. With no request in `stdin` it is
-    closed at once. Returns the finished child and the ids that were never answered.
+    its answer, when the child closes its stdout, or at `timeout`. Once each has its answer the child
+    is sent one `ping` more and its answer is waited for: see `_Answers.past_everything`. That answer
+    is left out of what is returned. With no request in `stdin` it is closed at once. Returns the
+    finished child and the ids that were never answered.
     """
     env = Env(env)
     owed = _request_ids(stdin)
@@ -841,34 +917,24 @@ def _served(argv, stdin: str, env, timeout: float) -> tuple[subprocess.Completed
     deadline = time.monotonic() + timeout
     child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=env)  # fmt: skip
-    out: list[str] = []
-    err: list[str] = []
-    settled = threading.Event()
+    answers = _Answers(child)
 
-    def answers():
-        for line in child.stdout:
-            out.append(line)
-            owed.discard(_answer_id(line))
-            if not owed:
-                settled.set()
-        settled.set()  # stdout is closed: no answer can come any more
+    def send(text):
+        child.stdin.write(text)
+        child.stdin.flush()
 
-    def errors():
-        err.append(child.stderr.read())
-
-    def send():
+    def first():
         with suppress(OSError, ValueError):  # a child that exits early breaks the pipe
-            child.stdin.write(stdin)
-            child.stdin.flush()
+            send(stdin)
 
-    threads = [threading.Thread(target=one, daemon=True) for one in (answers, errors, send)]
-    for one in threads:
-        one.start()
+    writer = threading.Thread(target=first, daemon=True)
+    writer.start()
     try:
-        settled.wait(timeout)
-        threads[2].join(max(0.0, deadline - time.monotonic()))
-        if threads[2].is_alive():  # the child takes none of its stdin: ending it below frees the writer
+        unanswered = answers.wait(owed, deadline)
+        writer.join(max(0.0, deadline - time.monotonic()))
+        if writer.is_alive():  # the child takes none of its stdin: ending it below frees the writer
             raise subprocess.TimeoutExpired(argv, timeout)
+        unanswered = answers.past_everything(owed, send, deadline)
         with suppress(OSError, ValueError):
             child.stdin.close()
         child.wait(max(_CLOSE_GRACE, deadline - time.monotonic()))
@@ -876,12 +942,13 @@ def _served(argv, stdin: str, env, timeout: float) -> tuple[subprocess.Completed
         if child.poll() is None:
             child.kill()
             child.wait()
-        for one in threads:
-            one.join(5)
+        answers.join()
+        writer.join(5)
         for pipe in (child.stdin, child.stdout, child.stderr):
             with suppress(OSError, ValueError):
                 pipe.close()
-    return subprocess.CompletedProcess(argv, child.returncode, "".join(out), "".join(err)), sorted(owed, key=str)
+    said = "".join(line for line in answers.out if answers.ping is None or _answer_id(line) != answers.ping)
+    return subprocess.CompletedProcess(argv, child.returncode, said, "".join(answers.err)), sorted(unanswered, key=str)
 
 
 def _one_start(argv, env, stdin, timeout, returncode, log_file) -> list[str]:
@@ -1504,9 +1571,15 @@ def sdk_text_stays_out(
     call of an unknown tool, a get of an unknown prompt whose name also holds a line break and a
     forged log line, a read of an unknown resource, an unknown method, a malformed notification, a
     reply nobody asked for and a line that is not JSON. A server may answer any of them with an
-    error. No line of stderr may hold the canary or start with the forged text. It waits `settle` seconds, closes stdin and reads the child's
-    stderr. An empty stderr proves nothing and is red, unless `quiet` says the server writes none.
-    The child must exit `returncode`.
+    error. No line of stderr may hold the canary or start with the forged text. An empty stderr proves
+    nothing and is red, unless `quiet` says the server writes none. The child must exit `returncode`.
+
+    A server stops what it still serves when its stdin closes. So with a pipe for stdout, stdin stays
+    open until each input that is a request, with a `method` and an `id`, has its answer there, until
+    the child closes its stdout, or until `timeout`. Two of the inputs are no request, and a server
+    may answer them with a notification that has no id. So once each request is answered the check
+    sends one `ping` and waits for its answer, which shows the server is past all seven. With no pipe
+    for stdout there is no answer to read, and the check waits `settle` seconds before it closes stdin.
 
     A write into a pipe succeeds whether or not anybody reads it, so the run counts only on proof
     that the inputs were read. With a pipe for stdout that is a reply to the handshake or to the
@@ -1523,11 +1596,29 @@ def sdk_text_stays_out(
             child.stdin.flush()
         except OSError:
             raise AssertionError("the server closed its stdin before the inputs were sent") from None
-        unread = child.stdout is None and not _taken(child, text, timeout)
-        with suppress(subprocess.TimeoutExpired):
-            child.wait(settle)  # closing stdin at once would cancel what is still being served
+        owed = _request_ids(payload) if child.stdout is not None else set()
         try:
-            answers, errors = child.communicate(timeout=timeout)
+            if owed:  # closing stdin while a server still answers makes it stop what it serves
+                deadline = time.monotonic() + timeout
+                reader = _Answers(child)
+
+                def send(line):
+                    child.stdin.write(line if text else line.encode())
+                    child.stdin.flush()
+
+                reader.past_everything(owed, send, deadline)
+                with suppress(OSError, ValueError):
+                    child.stdin.close()
+                child.wait(max(_CLOSE_GRACE, deadline - time.monotonic()))
+                reader.join()
+                answers = ("" if isinstance(child.stdout, io.TextIOBase) else b"").join(reader.out)
+                errors = ("" if isinstance(child.stderr, io.TextIOBase) else b"").join(reader.err)
+                unread = False
+            else:  # no stdout to read an answer from: a fixed wait is all there is
+                unread = child.stdout is None and not _taken(child, text, timeout)
+                with suppress(subprocess.TimeoutExpired):
+                    child.wait(settle)
+                answers, errors = child.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             raise AssertionError(f"the server did not exit within {timeout}s of its stdin closing") from None
     finally:
