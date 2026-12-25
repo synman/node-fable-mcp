@@ -26,10 +26,18 @@ through `system_prompt_args`. Secrets in the assembled prompt refuse the call
 outright (patterns kept in one module, `services/node_fable/secret_patterns.py` —
 never redact-and-send).
 
-Account selection is four terms and nothing else: not `disabled`, 5h
+An account is selected from the `accounts` list by four terms: not `disabled`, 5h
 available > 0 (a 5h window that was never reported is unknown and passes),
-7d available > 0, and among those the greatest remaining Fable availability. Being the active login is **not** a term — it selects
+7d available > 0, and among those the greatest remaining Fable availability. An account
+in rate-limit cooldown, or missing from the accounts snapshot, is also left out. Being the active login is **not** a term — it selects
 the launch path above, never eligibility.
+
+## Guides
+
+- [Operator's guide](docs/operators-guide.md): run it day to day.
+- [Install guide](docs/install-guide.md): install, first run, upgrade, uninstall.
+- [Troubleshooting](docs/troubleshooting.md): find your symptom and fix it.
+- [Glossary](docs/glossary.md): what each term means.
 
 ## Prerequisites
 
@@ -60,7 +68,8 @@ For the served skill only: `mcp[skills]` 2.4 or later, which brings PyYAML.
 Outside programs: the consultation command, the accounts command and, when
 accounts are switched, the switcher command, each named by a setting.
 
-For tests only: `pytest`, `pytest-xdist` and `pytest-timeout`.
+For tests only: `pytest`, `pytest-xdist`, `pytest-timeout` and the `git` program,
+which lists the files to scan.
 
 ## Setup
 
