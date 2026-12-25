@@ -35,14 +35,14 @@ from pydantic import Field
 
 import fable_sdk as sdk
 from fable_sdk import Context
-from node_fable import accounts, call_state, config, logs, runner
+from node_fable import accounts, answer_size, call_state, config, logs, runner
 from node_fable.errors import FableError
 
 switch = logs.start()  # before the SDK builds its server, which would set logging up itself
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.3.1"
+__version__ = "2.4.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -143,8 +143,13 @@ def _outcome(name: str, result: str, start: float) -> None:
             "tool %s status=%s failure=%s ms=%d", name, _code(status), _code(failure), _ms(start))
 
 
+ANSWER_NOTE = answer_size.NOTE + (
+    " The whole reply of a consultation stays in the transcript of its `session_id`, under the account that ran it."
+)
+
+
 def _logged(fn):
-    """Log every call of a tool, and read the log switch before it."""
+    """Log every call of a tool, read the log switch before it, and cut an answer too large to send."""
     name = fn.__name__
 
     @contextlib.contextmanager
@@ -163,14 +168,14 @@ def _logged(fn):
             with timed() as start:
                 result = await fn(*args, **kwargs)
             _outcome(name, result, start)
-            return result
+            return answer_size.fit(result, ANSWER_NOTE)
     else:
         @functools.wraps(fn)
         def run(*args, **kwargs):
             with timed() as start:
                 result = fn(*args, **kwargs)
             _outcome(name, result, start)
-            return result
+            return answer_size.fit(result, ANSWER_NOTE)
     return run
 
 

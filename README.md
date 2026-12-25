@@ -256,6 +256,23 @@ pure local one: the accounts command may fetch fresh usage for a stale account f
 the account usage API and refresh tokens (and so rewrite a live credential file),
 and the tool creates and prunes the local call-state file.
 
+### The size of an answer
+
+No tool answer passes 1,000,000 bytes as sent, because a stdio client can close a server that writes too much in one
+message. The count is of the message, which carries the text twice with its quotes escaped, so it is a bit over twice the
+text. A larger answer loses the ends of its longest lists and texts. The fields that say how the call ended stay. The
+answer then carries one more field:
+
+```json
+"answer_cut": {"note": "...", "full_bytes": 24098360, "limit_bytes": 1000000,
+               "fields": {"rows": {"total": 60000, "shown": 2383, "of": "rows"}}}
+```
+
+`fields` names each part that was cut, by its path in the answer. `of` is `rows`, `characters` or `keys`. The path `*`
+means only the short values were kept. Any other count in the answer was taken before the cut. The whole reply
+of a consultation stays in the transcript of its `session_id`, under the account that ran it, so read it there and do not
+pay for the call again. The code is `services/node_fable/answer_size.py`.
+
 ### fable_consult
 
 ```
@@ -477,6 +494,7 @@ node-fable-mcp/
 │       ├── source_files.py      # a server's source files and their digest
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
+│       ├── answer_size.py       # cuts an answer too large to send, and says what was cut
 │       ├── logs.py              # the one logging setup
 │       ├── log_switch.py        # the level switch a running server re-reads
 │       ├── secret_patterns.py   # built-in secret patterns (replaceable by setting)
