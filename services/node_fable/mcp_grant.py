@@ -43,7 +43,8 @@ and found short." A row without ``registrations_checked: true`` comes from a sca
 that could miss a tool, and is denied wholesale
 (``servers_scan_unverified``), and so is a row whose source no longer matches
 its ``source_digest`` (``servers_source_changed``), unless ``build_grant()`` could
-measure the new source first (``servers_remeasured``). A ``servers_reached`` entry that is not a dict at all is
+measure the new source first (``servers_remeasured``), which it does only when the
+registration itself starts a file there, never for a remote server or a package runner. A ``servers_reached`` entry that is not a dict at all is
 never handed to any of the above — it is skipped and named by index in
 ``servers_malformed`` before any attribute access is attempted on it, so a
 single corrupted row cannot raise out of this function and take the whole
@@ -53,7 +54,7 @@ Regeneration is ON DEMAND (the deny-list regenerates silently and is used
 immediately): this module reads whatever census + registration files are
 present on disk at CALL time. There is no cache and no live tools/list
 probe here: this module never spawns a server. The one row it measures again
-is a server whose source changed since the census, and that is a read of the
+is a local server whose source changed since the census, and that is a read of the
 files, by the census's own ``measure_server``. Absence of a census or of
 either registration file fails SAFE, never loud: zero servers are granted
 (the empty default) plus the always-on exclusion deny — never a crash
@@ -245,6 +246,9 @@ def generate_grant(
             servers_malformed.append(f"index {index}: {type(row).__name__}")
             continue
         name = row.get("name")
+        if name is not None and not isinstance(name, str):  # an unhashable name would raise below
+            servers_malformed.append(f"index {index}: name is {type(name).__name__}")
+            continue
         if not name or name == _SELF_SERVER:
             continue
         if name in excluded:
@@ -370,22 +374,23 @@ def _remeasure_changed(census: dict, server_configs: dict) -> tuple[dict, list[s
     consultation until someone ran the census by hand, and no reply said so. The
     new row comes from the source as it is now, so a tool added since is in it. A
     source that cannot be measured keeps its old row, which ``generate_grant``
-    then denies. The census file is not written.
+    then denies, and so does a server whose registration starts no local file (a remote one, or a
+    package runner): what answers there may be another build than the local files. The census file is not written.
     """
     from node_fable import census as producer  # it imports this module
 
     excluded = config.excluded_servers()
-    rows, remeasured, registry = [], [], None
+    rows, remeasured = [], []
     for row in census.get("servers_reached") or []:
         name = row.get("name") if isinstance(row, dict) else None
         if (
             isinstance(name, str) and name in server_configs and name not in excluded
             and row.get("method") != "tools_list" and not _source_unchanged(row)
         ):
-            registry = producer.load_workspace_registry() if registry is None else registry
-            fresh = producer.measure_server(name, server_configs[name], registry)
+            # No source-roots registry: only the file the registration itself starts counts.
+            fresh = producer.measure_server(name, server_configs[name], {})
             if fresh.get("failed"):
-                log.warning("server not granted, source changed and unreadable name=%s", name)
+                log.warning("server not granted, source changed and not measured again name=%s", name)
             else:
                 row = fresh
                 remeasured.append(name)

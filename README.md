@@ -184,13 +184,17 @@ whose `decorate(fn)` ends in `return server.tool(**kwargs)(...)` with `fn` or a
 `list_tools`, a proxied or mounted server, a tool name that is not a literal
 string, and a file that does not parse.
 
-When a server's source has changed since it was measured, the next launch measures
+When a local server's source has changed since it was measured, the next launch measures
 that server again from its files and grants from the new result, so a tool added
 since is classified too. If the new source cannot be read, the server is refused.
+Local means its registration ends in the path of the file it starts. Any other, a
+remote server or a package runner, is refused when its source changed, because the
+build that answers may be another one: run the census once the new build is live.
 The census file itself is not rewritten. The check reads the local source, so it
-cannot see a remote server that runs a different build.
+cannot see a remote server that was changed without it.
 
 Before version 2.4.2 a changed server was refused until the census was run by hand.
+Versions 2.4.2 and 2.4.3 also measured such a server from the local files.
 To upgrade, restart the server. A server the census has never measured, or could
 not read, still needs a census run.
 

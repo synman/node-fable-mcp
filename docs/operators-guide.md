@@ -39,7 +39,7 @@ The [README settings table](../README.md#settings) lists each setting and its de
 
 ## Give consultations read-only tools
 
-A consultation gets external MCP tools only from the tool census. Measure it after you add a server. A server whose code changed is measured again by itself at the next launch. Run this from the checkout:
+A consultation gets external MCP tools only from the tool census. Measure it after you add a server. A local server whose code changed is measured again by itself at the next launch. A remote server, or one a package runner starts, is not: run this again once the new build is live. Run this from the checkout:
 
 ```bash
 python3 services/node-fable-census.py
@@ -67,7 +67,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.4.3 build=<commit id>
+started version=2.4.4 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

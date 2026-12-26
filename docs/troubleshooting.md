@@ -297,7 +297,7 @@ Fix: run the [census and the disclosure command](operators-guide.md#give-consult
 | `census_present: false` | Run the census |
 | `servers_failed` | The census could not read it. See `failure_reasons` in the receipt |
 | `servers_missing_config` | No registration in `mcp_registry_paths` |
-| `servers_source_changed` | Its code changed and the new code cannot be read. Run the census for the file and line |
+| `servers_source_changed` | Its code changed, and it is not started from a local file or the new code cannot be read. For a remote server or a package runner, run the census once the new build is live. For a local one, the census names the file and line |
 | `servers_scan_unverified`, `servers_tools_total_unavailable`, `servers_incomplete_classification` | Run the census again |
 | `servers_excluded_by_spec` | You excluded it |
 

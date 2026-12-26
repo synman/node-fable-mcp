@@ -124,7 +124,7 @@ git pull
 python3 services/node-fable-census.py
 ```
 
-Then restart the client session. A server whose source changed since the last census is measured again at the next launch (proof: `services/node_fable/mcp_grant.py` `_remeasure_changed`).
+Then restart the client session. A local server whose source changed since the last census is measured again at the next launch. A remote one, or one a package runner starts, is refused until you run the census again, after its new build is live (proof: `services/node_fable/mcp_grant.py` `_remeasure_changed`).
 
 ## Uninstall
 

@@ -669,6 +669,15 @@ _UNREADABLE = {
     "forwarder_that_adds_a_name": (
         "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool('x', *args, **kwargs)"
     ),
+    "forwarder_that_adds_a_name_after_the_callers": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool(*args, 'x', **kwargs)"
+    ),
+    "forwarder_that_passes_the_tuple_whole": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool(args, **kwargs)"
+    ),
+    "forwarder_that_passes_names_it_holds": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool(*self.names, **kwargs)"
+    ),
     "forwarder_that_names_the_tool_itself": (
         "class S:\n    def tool(self, **kwargs):\n        return self.inner.tool('x', **kwargs)"
     ),
@@ -816,6 +825,35 @@ def test_a_changed_server_that_cannot_be_read_stays_refused(tmp_path, monkeypatc
     assert grant["mcpServers"] == {}
     assert "mcp__srv" in grant["deny"]
     assert grant["disclosure"]["servers_source_changed"] == ["srv"]
+    assert grant["disclosure"]["servers_remeasured"] == []
+
+
+@pytest.mark.parametrize("cfg", [
+    {"type": "http", "url": "https://srv.example.com/mcp"},
+    {"command": "runner", "args": ["srv"]},
+    {"command": "python3", "args": ["-m", "srv"]},
+], ids=["remote", "package_runner", "module"])
+def test_a_changed_server_not_started_from_a_local_file_is_refused(tmp_path, monkeypatch, cfg):
+    row, _ = _one_file_server(tmp_path, "")
+    _add_a_write_tool(tmp_path)
+    monkeypatch.setattr(census, "load_workspace_registry", lambda: {"srv": tmp_path / "app"})
+    assert not census.measure_server("srv", cfg, census.load_workspace_registry()).get("failed")
+    grant = _launch_grant(tmp_path, monkeypatch, row, cfg)
+    assert grant["mcpServers"] == {}
+    assert "mcp__srv" in grant["deny"]
+    assert grant["disclosure"]["servers_source_changed"] == ["srv"]
+    assert grant["disclosure"]["servers_remeasured"] == []
+
+
+_UNREGISTERED = {"name": "gone", "source_digest": "old"}
+
+
+@pytest.mark.parametrize("bad", ["not a row", _UNREGISTERED, {"name": ["srv"]}])
+def test_a_row_that_cannot_be_measured_again_does_not_stop_the_launch(tmp_path, monkeypatch, bad):
+    _, cfg = _one_file_server(tmp_path, "")
+    grant = _launch_grant(tmp_path, monkeypatch, bad, cfg)
+    assert grant["mcpServers"] == {}
+    assert bool(grant["disclosure"]["servers_malformed"]) is (bad != _UNREGISTERED)
     assert grant["disclosure"]["servers_remeasured"] == []
 
 
