@@ -755,6 +755,68 @@ def test_a_server_whose_source_changed_since_the_census_is_not_granted(tmp_path,
     assert grant["disclosure"]["servers_source_changed"] == ["srv"]
 
 
+_LATER_WRITE_TOOL = '''
+@mcp.tool(annotations={"readOnlyHint": False})
+def added_later():
+    pass
+'''
+
+
+def _launch_grant(tmp_path, monkeypatch, row, cfg, excluded="[]"):
+    stored, registry = tmp_path / "census.json", tmp_path / "registry.json"
+    stored.write_text(json.dumps({"servers_reached": [row], "servers_failed": []}), encoding="utf-8")
+    registry.write_text(json.dumps({"mcpServers": {"srv": cfg}}), encoding="utf-8")
+    monkeypatch.setenv(config.ENV_MCP_CENSUS_PATH, str(stored))
+    monkeypatch.setenv(config.ENV_MCP_REGISTRY_PATHS, json.dumps([str(registry)]))
+    monkeypatch.setenv("NODE_FABLE_EXCLUDED_SERVERS", excluded)
+    before = stored.read_bytes()
+    grant = mcp_grant.build_grant()
+    assert stored.read_bytes() == before
+    return grant
+
+
+def _add_a_write_tool(tmp_path):
+    with (tmp_path / "app" / "services" / "srv.py").open("a", encoding="utf-8") as fh:
+        fh.write(_LATER_WRITE_TOOL)
+
+
+def test_a_launch_measures_a_changed_server_again_and_denies_its_new_write_tool(tmp_path, monkeypatch):
+    row, cfg = _one_file_server(tmp_path, "")
+    _add_a_write_tool(tmp_path)
+    grant = _launch_grant(tmp_path, monkeypatch, row, cfg)
+    assert grant["mcpServers"] == {"srv": cfg}
+    assert "mcp__srv__added_later" in grant["deny"]
+    assert grant["disclosure"]["servers_remeasured"] == ["srv"]
+    assert grant["disclosure"]["servers_source_changed"] == []
+
+
+def test_a_changed_server_that_cannot_be_read_stays_refused(tmp_path, monkeypatch):
+    row, cfg = _one_file_server(tmp_path, "")
+    (tmp_path / "app" / "services" / "extra.py").write_text("mcp.add_tool(drop_thing)\n", encoding="utf-8")
+    grant = _launch_grant(tmp_path, monkeypatch, row, cfg)
+    assert grant["mcpServers"] == {}
+    assert "mcp__srv" in grant["deny"]
+    assert grant["disclosure"]["servers_source_changed"] == ["srv"]
+    assert grant["disclosure"]["servers_remeasured"] == []
+
+
+@pytest.mark.parametrize("case", ["unchanged", "excluded", "live_row"])
+def test_a_launch_measures_nothing_it_does_not_need_to(tmp_path, monkeypatch, case):
+    row, cfg = _one_file_server(tmp_path, "")
+    if case != "unchanged":
+        _add_a_write_tool(tmp_path)
+    if case == "live_row":
+        row["method"] = "tools_list"
+
+    def refuse(*args):
+        raise AssertionError("measured")
+
+    monkeypatch.setattr(census, "measure_server", refuse)
+    grant = _launch_grant(tmp_path, monkeypatch, row, cfg, '["srv"]' if case == "excluded" else "[]")
+    assert grant["disclosure"]["servers_remeasured"] == []
+    assert ("srv" in grant["mcpServers"]) is (case != "excluded")
+
+
 # --------------------------------------------------------------------------
 # A wrapper function that registers on behalf of its decorator
 # --------------------------------------------------------------------------

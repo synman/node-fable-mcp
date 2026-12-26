@@ -42,7 +42,8 @@ reader can tell "this row was never verified" from "this row was verified
 and found short." A row without ``registrations_checked: true`` comes from a scan
 that could miss a tool, and is denied wholesale
 (``servers_scan_unverified``), and so is a row whose source no longer matches
-its ``source_digest`` (``servers_source_changed``). A ``servers_reached`` entry that is not a dict at all is
+its ``source_digest`` (``servers_source_changed``), unless ``build_grant()`` could
+measure the new source first (``servers_remeasured``). A ``servers_reached`` entry that is not a dict at all is
 never handed to any of the above — it is skipped and named by index in
 ``servers_malformed`` before any attribute access is attempted on it, so a
 single corrupted row cannot raise out of this function and take the whole
@@ -51,11 +52,9 @@ launch down with it.
 Regeneration is ON DEMAND (the deny-list regenerates silently and is used
 immediately): this module reads whatever census + registration files are
 present on disk at CALL time. There is no cache and no live tools/list
-probe here — MEASURING the live per-server census (spawning each granted
-server, reading its ``tools/list`` annotations) is a separate, explicitly-
-invoked step and is out of THIS module's scope; it consumes the census as
-an already-produced artifact, the same relationship ``scrub.py`` has to
-the secret-pattern list in ``secret_patterns.py``. Absence of a census or of
+probe here: this module never spawns a server. The one row it measures again
+is a server whose source changed since the census, and that is a read of the
+files, by the census's own ``measure_server``. Absence of a census or of
 either registration file fails SAFE, never loud: zero servers are granted
 (the empty default) plus the always-on exclusion deny — never a crash
 that would take fable_consult down over a missing regen.
@@ -364,6 +363,36 @@ def generate_grant(
     return {"mcpServers": mcp_servers, "deny": deny, "disclosure": disclosure}
 
 
+def _remeasure_changed(census: dict, server_configs: dict) -> tuple[dict, list[str]]:
+    """The census with every row whose source changed measured again, and their names.
+
+    Without this one edit to a server took all its read tools away from every
+    consultation until someone ran the census by hand, and no reply said so. The
+    new row comes from the source as it is now, so a tool added since is in it. A
+    source that cannot be measured keeps its old row, which ``generate_grant``
+    then denies. The census file is not written.
+    """
+    from node_fable import census as producer  # it imports this module
+
+    excluded = config.excluded_servers()
+    rows, remeasured, registry = [], [], None
+    for row in census.get("servers_reached") or []:
+        name = row.get("name") if isinstance(row, dict) else None
+        if (
+            isinstance(name, str) and name in server_configs and name not in excluded
+            and row.get("method") != "tools_list" and not _source_unchanged(row)
+        ):
+            registry = producer.load_workspace_registry() if registry is None else registry
+            fresh = producer.measure_server(name, server_configs[name], registry)
+            if fresh.get("failed"):
+                log.warning("server not granted, source changed and unreadable name=%s", name)
+            else:
+                row = fresh
+                remeasured.append(name)
+        rows.append(row)
+    return {**census, "servers_reached": rows}, sorted(remeasured)
+
+
 def build_grant() -> dict:
     """The on-demand step: read whatever census + registrations are
     present on disk right now and generate the grant. No caching.
@@ -374,10 +403,14 @@ def build_grant() -> dict:
     census having been produced at all; both would otherwise present the
     identical empty-servers/zero-counts shape.
     """
-    return generate_grant(
-        load_census(), load_server_configs(),
+    server_configs = load_server_configs()
+    census, remeasured = _remeasure_changed(load_census(), server_configs)
+    grant = generate_grant(
+        census, server_configs,
         census_present=census_path().is_file(),
     )
+    grant["disclosure"]["servers_remeasured"] = remeasured
+    return grant
 
 
 def _contains(node, token: str) -> bool:

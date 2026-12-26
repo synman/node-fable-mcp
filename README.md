@@ -184,12 +184,15 @@ whose `decorate(fn)` ends in `return server.tool(**kwargs)(...)` with `fn` or a
 `list_tools`, a proxied or mounted server, a tool name that is not a literal
 string, and a file that does not parse.
 
-A server is also refused when its source has changed since it was measured,
-because a new tool would be in neither list. Run the census again after you change
-a server's code. The check reads the local source, so it cannot see a remote
-server that runs a different build.
+When a server's source has changed since it was measured, the next launch measures
+that server again from its files and grants from the new result, so a tool added
+since is classified too. If the new source cannot be read, the server is refused.
+The census file itself is not rewritten. The check reads the local source, so it
+cannot see a remote server that runs a different build.
 
-A census written before version 2.0.4 grants nothing. Measure it again.
+Before version 2.4.2 a changed server was refused until the census was run by hand.
+To upgrade, restart the server. A server the census has never measured, or could
+not read, still needs a census run.
 
 ## Logging
 
