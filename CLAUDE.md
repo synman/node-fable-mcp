@@ -125,8 +125,10 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
   repo from the empty scratch cwd, and the shapes that could (`cd <repo> && git …`)
   are what the headless engine refuses. Git reads come from a git MCP server's
   `readOnlyHint` tools via the MCP tool grant.
-- **The git-write deny is argv-pattern matching only.** It covers `git commit`/`git push`
-  and their `sh -c` forms. It does NOT cover a
+- **The git-write deny is argv-pattern matching only.** It covers `git commit`/`git push`,
+  the same with options before the verb, and their `sh -c` forms. A pattern is only
+  proved by a run: `git -C * commit:*` sat in the list until 2026-12-26 and matched
+  nothing, so an armed call could commit with `git -C`. It does NOT cover a
   `python -c` or library-level (`dulwich`, `GitPython`) commit, and more
   patterns cannot close that class while armed shell access is otherwise
   unrestricted. What bounds it is the write guard itself: `confirmed=True`

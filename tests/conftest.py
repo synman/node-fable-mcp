@@ -38,8 +38,10 @@ FAKE_DENIED_TOOLS = [
 FAKE_GIT_DENY = [
     "Bash(git commit:*)",
     "Bash(git push:*)",
-    "Bash(git -C * commit:*)",
-    "Bash(git -C * push:*)",
+    "Bash(git * commit)",
+    "Bash(git * commit *)",
+    "Bash(git * push)",
+    "Bash(git * push *)",
     "Bash(sh -c *git commit*)",
     "Bash(sh -c *git push*)",
 ]

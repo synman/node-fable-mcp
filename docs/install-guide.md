@@ -60,7 +60,7 @@ The command names and flags below are examples. Replace them with the ones your 
   "resume_args": "[\"--resume\", \"{session_id}\"]",
   "allowed_tools": "[\"Read\", \"Grep\", \"Glob\"]",
   "armed_tools": "[\"Edit\", \"Write\", \"Bash\"]",
-  "git_write_deny_tools": "[\"Bash(git commit:*)\", \"Bash(git push:*)\"]",
+  "git_write_deny_tools": "[\"Bash(git commit:*)\", \"Bash(git push:*)\", \"Bash(git * commit)\", \"Bash(git * commit *)\", \"Bash(git * push)\", \"Bash(git * push *)\"]",
   "mcp_config_template": "{\"mcpServers\": \"{servers}\"}",
   "settings_template": "{\"permissions\": {\"deny\": \"{deny}\"}}",
   "excluded_servers": "[]",
@@ -74,6 +74,7 @@ Check these before you spend money:
 
 - Keep `{budget_usd}` in `command_args`. Without it there is no spend cap (proof: `services/node_fable/runner.py` `_command_argv`).
 - Keep `{settings}` and `{mcp_config}` in `command_args`. Without them the generated deny list and server grant never reach your command (same proof).
+- Try each `git_write_deny_tools` pattern on your command. One that matches nothing fails in silence. On the command measured 2026-12-26, a pattern with a `*` in the middle and `:*` at the end stopped nothing, so an option before the verb, as in `git -C <dir> commit`, needs both `git * commit` and `git * commit *`.
 - Make `settings_template` switch your command's hooks off, if it has them (proof: `services/node_fable/mcp_grant.py` `settings_json`).
 - If your command loads the user's own rules, skills or settings by itself, put its option that turns those sources off in `command_args`. The direct launch path runs with the real home directory, so without that option every consultation carries them and pays for them, and the user's own allow rules join the grant. Pick an option that keeps the stored login working.
 - A launched command gets only the environment variables you name (proof: `services/node_fable/config.py` `child_env`).

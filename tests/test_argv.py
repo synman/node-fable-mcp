@@ -198,8 +198,10 @@ def test_git_write_deny_present_in_both_guard_states(confirmed):
     for deny in (
         "Bash(git commit:*)",
         "Bash(git push:*)",
-        "Bash(git -C * commit:*)",
-        "Bash(git -C * push:*)",
+        "Bash(git * commit)",
+        "Bash(git * commit *)",
+        "Bash(git * push)",
+        "Bash(git * push *)",
         "Bash(sh -c *git commit*)",
         "Bash(sh -c *git push*)",
     ):
@@ -329,7 +331,8 @@ def test_canary_argv_regression():
         # empty scratch cwd; git reads are the git-server grant.
         "--disallowedTools",
         "Bash(git commit:*)", "Bash(git push:*)",
-        "Bash(git -C * commit:*)", "Bash(git -C * push:*)",
+        "Bash(git * commit)", "Bash(git * commit *)",
+        "Bash(git * push)", "Bash(git * push *)",
         "Bash(sh -c *git commit*)", "Bash(sh -c *git push*)",
         # ^ deliberate bump 2026-09-07: push deny extended to the -C and
         # sh -c variants (review finding — commit/push asymmetry).
@@ -426,8 +429,10 @@ def test_direct_path_git_write_deny_present(confirmed):
     for deny in (
         "Bash(git commit:*)",
         "Bash(git push:*)",
-        "Bash(git -C * commit:*)",
-        "Bash(git -C * push:*)",
+        "Bash(git * commit)",
+        "Bash(git * commit *)",
+        "Bash(git * push)",
+        "Bash(git * push *)",
         "Bash(sh -c *git commit*)",
         "Bash(sh -c *git push*)",
     ):
