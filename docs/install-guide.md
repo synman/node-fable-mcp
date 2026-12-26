@@ -75,6 +75,7 @@ Check these before you spend money:
 - Keep `{budget_usd}` in `command_args`. Without it there is no spend cap (proof: `services/node_fable/runner.py` `_command_argv`).
 - Keep `{settings}` and `{mcp_config}` in `command_args`. Without them the generated deny list and server grant never reach your command (same proof).
 - Make `settings_template` switch your command's hooks off, if it has them (proof: `services/node_fable/mcp_grant.py` `settings_json`).
+- If your command loads the user's own rules, skills or settings by itself, put its option that turns those sources off in `command_args`. The direct launch path runs with the real home directory, so without that option every consultation carries them and pays for them, and the user's own allow rules join the grant. Pick an option that keeps the stored login working.
 - A launched command gets only the environment variables you name (proof: `services/node_fable/config.py` `child_env`).
 
 ## Check the settings, with no spend

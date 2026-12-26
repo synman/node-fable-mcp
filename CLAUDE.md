@@ -104,7 +104,7 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
   reaches without an interactive prompt, not what a read tool's path argument may
   resolve to. This predates the MCP tool grant and is independent of it. Test:
   `tests/test_live_reach_forbidden_root.py`.
-- **Hooks are disabled per launch; the user's rules corpus is not.** The
+- **Hooks are disabled per launch; the user's rules corpus needs its own switch.** The
   `settings_template` payload should switch hooks off at every scope (2026-09-08).
   Before that it carried only an empty `hooks` object, which merges additively and
   suppresses nothing, so on the direct launch path (active login, or the fallback
@@ -112,8 +112,14 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
   inside the paid subprocess and denied search and every shell git read with a
   redirect the subprocess could not follow. What switching hooks off does NOT do:
   stop the direct path from loading the user's own rules corpus into the
-  consultation. No flag isolates it while keeping keychain auth, so that residual
-  stays open and is a known open limitation.
+  consultation, or its own allow rules from merging into the grant. That is the
+  configured command's business: `command_args` must carry the option that makes
+  the command load no user, project or local settings. Measured 2026-12-26 on a
+  command with such an option, through `build_direct_argv`: rules, linked rule
+  files and skills all left the request on a new and on a resumed session, the
+  stored login still worked, the brief, the system prompt and the granted read
+  tool still arrived, and the denied tool stayed absent. An option that skips the
+  keychain is not a substitute: the direct path signs in with it.
 - **There is no shell git path unarmed.** Shell command-prefix allow rules for git
   were dropped the same day: they were command-prefix rules that could not reach a
   repo from the empty scratch cwd, and the shapes that could (`cd <repo> && git …`)
