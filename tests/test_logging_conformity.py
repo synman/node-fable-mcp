@@ -620,7 +620,7 @@ def _faults():
 
 
 def _child_env(switch_file: Path, **extra) -> dict:
-    return {**os.environ, SWITCH_SETTING: str(switch_file), **extra}
+    return log_checks.Env({**os.environ, SWITCH_SETTING: str(switch_file), **extra})
 
 
 def _message(number, method, params):
