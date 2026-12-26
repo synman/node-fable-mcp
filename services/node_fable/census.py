@@ -415,9 +415,23 @@ def _unreadable_decorator(dec: ast.AST, factory: bool = False) -> Optional[str]:
     return None
 
 
+def _passes_positional_on(call: ast.Call, fn: ast.FunctionDef) -> bool:
+    """True when ``call`` drops nothing the caller of ``fn`` gave by position: ``*args`` goes on
+    whole, and a wrapper that takes no positional argument passes none."""
+    if fn.args.vararg is None:
+        return not call.args
+    return (
+        [a.arg for a in fn.args.posonlyargs + fn.args.args] == ["self"]
+        and len(call.args) == 1
+        and isinstance(call.args[0], ast.Starred)
+        and isinstance(call.args[0].value, ast.Name)
+        and call.args[0].value.id == fn.args.vararg.arg
+    )
+
+
 def _forwarded_registrations(tree: ast.Module) -> set[int]:
     """The ``.tool`` references inside a ``def tool(..., **kwargs)`` that pass the caller's own
-    arguments straight on: a wrapper server's ``@x.tool(...)``, which the scan reads at the
+    arguments straight on, with its ``*args`` when it takes them: a wrapper server's ``@x.tool(...)``, which the scan reads at the
     decorator."""
     found: set[int] = set()
     for fn in ast.walk(tree):
@@ -428,7 +442,7 @@ def _forwarded_registrations(tree: ast.Module) -> set[int]:
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "tool"
-                and not node.args
+                and _passes_positional_on(node, fn)
                 and len(node.keywords) == 1
                 and node.keywords[0].arg is None
                 and isinstance(node.keywords[0].value, ast.Name)

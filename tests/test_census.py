@@ -660,6 +660,21 @@ _UNREADABLE = {
     "positional_variable_name": "@mcp.tool(NAME)\ndef b():\n    pass",
     "spread_arguments": "@mcp.tool(**SPEC)\ndef c():\n    pass",
     "forwarder_that_adds_its_own": "class S:\n    def tool(self, **kwargs):\n        self.inner.tool()(secret)",
+    "forwarder_that_drops_the_positional_name": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool(**kwargs)"
+    ),
+    "forwarder_that_passes_its_own_name": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool(*NAMES, **kwargs)"
+    ),
+    "forwarder_that_adds_a_name": (
+        "class S:\n    def tool(self, *args, **kwargs):\n        return self.inner.tool('x', *args, **kwargs)"
+    ),
+    "forwarder_that_names_the_tool_itself": (
+        "class S:\n    def tool(self, **kwargs):\n        return self.inner.tool('x', **kwargs)"
+    ),
+    "forwarder_that_keeps_a_named_argument": (
+        "class S:\n    def tool(self, name, *args, **kwargs):\n        return self.inner.tool(*args, **kwargs)"
+    ),
     "unparseable": "def broken(:",
 }
 
@@ -688,6 +703,10 @@ _READABLE = {
     "forwarder_over_super": (
         "class S(Base):\n    def tool(self, **kwargs):\n        register = super().tool(**kwargs)\n"
         "        return register"
+    ),
+    "forwarder_with_positional_arguments": (
+        "class S(Base):\n    def tool(self, *args, **kwargs):\n"
+        "        register = super().tool(*args, **kwargs)\n        return lambda fn: register(guarded(fn))"
     ),
     "http_adapter_mount": "session.mount('https://', adapter)",
     "path_mount": "app.mount('/static', files)",
