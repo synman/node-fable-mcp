@@ -1,6 +1,6 @@
 ---
 name: fable-consultations
-description: Use when someone asks for an advisor, a second opinion, an adversarial review or a plan from Fable or Mythos, before calling fable_consult, when choosing between Fable and Mythos, when writing the brief, or when a consultation was refused, failed, ran long or needs resuming. What to check first, which model to name, what each result class means and what to do next.
+description: Use when someone asks for an advisor, a second opinion, an adversarial review or a plan from Fable, Mythos, Opus or another model ("have your opus advisor look at X"), before calling fable_consult, when choosing between Fable and Mythos, when writing the brief, or when a consultation was refused, failed, ran long or needs resuming. What to check first, which model to name, what each result class means and what to do next.
 ---
 
 # Fable consultations
@@ -10,22 +10,33 @@ call. `fable_prepare` and `fable_headroom` start nothing and spend nothing.
 
 ## From an order to an answer
 
-Someone says "have your advisor review X and give me a plan". The path is always this one.
+A few words are a full order: the advisor, what is wanted, and the name of the work.
 
-1. **Prepare, free.** `fable_prepare(order="<their words, copied>", role="adversarial_review", targets=["<every path>"])`.
-   Add `model="mythos"` when they named it. You get a whole draft brief at once.
-2. **Gather what `missing` names**, and nothing else. Its text says how. Most of the worth is in
+- "have your mythos advisor attack export-tool", "have your opus advisor take a look at
+  export-tool", "fable review export-tool": the verdict, the requirements and every finding.
+- "have your mythos advisor refactor export-tool": the full review and a refactor plan in packets.
+- The words diagnose, plan and diff do as they say. Any other verb means a review.
+
+Any model family in `models` can be the advisor: say its word and the newest version is used.
+
+The name can be an app, a repository, a server, a skill, a folder, a path or a tracker. The words
+"in full", "read only", "one run" and "build nothing until I have read it" are the standing meaning,
+so nobody has to say them. Such an order approves one paid, read-only run: do not ask again, and
+do not skip it because an earlier answer about the same work is at hand.
+
+1. **Prepare, free.** `fable_prepare(order="<their words, copied>")`. A longer order also needs
+   `targets`, as paths or names. You get a whole draft brief at once.
+2. **Gather what `missing` names** yourself, from your records and tools, and nothing else. Its text says how. Most of the worth is in
    `judged_by`: every order its giver has given about this work, in one file.
-3. **Settle `before`**: files not committed, a grant wider than you meant, a model the order names.
+3. **Settle `before`**: what the name was taken to mean, files not committed, a grant wider than you meant, a model the order names.
 4. **Prepare again** with the same arguments plus what you gathered, until `ready` is true.
 5. **Send it once**: `fable_consult(brief=<brief>, ...)` with everything in `call`. When unsure of
    capacity, read `fable_headroom` first. A null `selector_would_pick` means no pool account is
    eligible for a default-model call.
 6. **Check the answer** with the list in `check_answer`, then report. Build nothing yet.
 
-Example. The order "review the export tool and its published numbers and get me a refactor plan"
-picks these parts by itself: verdict, requirements, results, target shape, packets, carry over,
-what to keep, and what was not judged.
+A refactor order picks these parts by itself: verdict, requirements, results when the work keeps
+any, target shape, packets, carry over, what to keep, and what was not judged.
 
 Two rules hold on every call:
 

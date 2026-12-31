@@ -219,6 +219,8 @@ Version 2.6.0 helps a caller frame the request: the tool text asks for the parts
 
 Version 2.7.0 adds `fable_prepare`, which writes the brief from a short order. `model` also takes a family's own word, such as `mythos`, for its newest version. A paid call refuses a brief with an unfilled mark, and each answer carries `check_answer`. To upgrade, restart the server.
 
+Version 2.8.0 takes a few words as the whole order, such as `mythos refactor export-tool`: `role` and `targets` are optional, and a target can be a name. To upgrade, restart the server.
+
 Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
 
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.
@@ -311,13 +313,19 @@ pay for the call again. The code is `services/node_fable/answer_size.py`.
 ### fable_prepare (free, start here)
 
 ```
-fable_prepare(order="review the export tool and its published numbers and get me a refactor plan",
-              role="adversarial_review", targets=["/path/to/export-tool"], model="mythos")
+fable_prepare(order="have your mythos advisor refactor the export tool")
 # -> ready false, a draft brief, and missing: judged_by, about, not_here, their_bounds, my_bounds
 fable_prepare(..., judged_by="/path/to/material/orders.md", about="...", not_here="none",
               their_bounds="...", my_bounds="...")
 # -> ready true: pass brief and everything in call to fable_consult
 ```
+
+A short order is an advisor, what is wanted and a name, in any wording. "refactor", "diagnose", "plan" and
+"diff" do as they say, and any other verb, such as "attack" or "take a look at", means a review. The advisor is a model family in `models`. The
+name is looked up in the source roots (`workspace_paths_path`), the registered servers
+(`mcp_registry_paths`), and the folders and skills just inside each root. A name with no match or
+too many comes back in `missing` with the choices. When several match, those under the folder the
+server was started in are taken, and `before` names the others. A longer order needs `targets`.
 
 It reads names, sizes and the repository's state, never the content of a file. It picks the parts of
 the answer from the role and from words in the order, such as "refactor", "plan" and "results".
@@ -566,6 +574,7 @@ node-fable-mcp/
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
 │       ├── brief_frame.py       # what a brief lacks, from checkable facts
+│       ├── short_order.py       # who, what and which work, from a few words
 │       ├── brief_prepare.py     # an order and its paths become a full brief
 │       ├── brief_cleaner.py     # plain words in the brief, each edit listed
 │       ├── answer_size.py       # cuts an answer too large to send, and says what was cut

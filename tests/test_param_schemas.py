@@ -49,8 +49,8 @@ PUBLISHED_SHAPE = {
     "fable_headroom": {},
     "fable_prepare": {
         "order": ("string", None, True),
-        "role": ("string", None, True),
-        "targets": ("array", None, True),
+        "role": ("string|null", None, False),
+        "targets": ("array|null", None, False),
         "judged_by": ("string|null", None, False),
         "about": ("string|null", None, False),
         "read_first": ("array|null", None, False),

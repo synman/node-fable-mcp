@@ -43,14 +43,15 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.7.1"
+__version__ = "2.8.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
-node-fable-mcp runs one-shot headless consultations with the Fable model through a configured command and account switcher. Search for it when you need Fable-grade reasoning on a bounded artifact: an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation. Not for back-and-forth.
-START WITH `fable_prepare`, which is free: give it the order in its giver's own words and the paths it is about. It writes the whole brief, picks the model id and the answer's parts, and names what only you can supply. Repeat until it says ready, then pass its brief and call to `fable_consult`. The brief decides what a consultation is worth.
+node-fable-mcp is your advisor: one-shot headless consultations with Fable, Mythos, Opus or another configured model. Search for it when an order names one, or asks for an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation from one. Not for back-and-forth.
+A SHORT ORDER IS ENOUGH: "have your mythos advisor attack <name>", "have your opus advisor take a look at <name>", "fable refactor <name>". Any configured model family can be the advisor. The name is an app, repository, server, skill, folder or tracker. Such an order approves one paid, read-only run: do not ask again.
+START WITH `fable_prepare(order=<their words>)`, free. It finds the work, picks the model and the answer's parts, writes the whole brief and names what you must gather yourself. Repeat until it says ready, then pass its brief and call to `fable_consult`.
 Models: omit `model` for the newest Fable. Mythos: model="mythos" gives its newest version. Use it when the operator names it, or for security or life-sciences work its account is verified for.
-Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads. `fable_headroom` is the eligibility check: it spends nothing and starts no consultation. Call it first when unsure any account has capacity.
+Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads. `fable_headroom` shows, free, which account has capacity.
 A secret found in a brief refuses the call outright.
 """
 
@@ -377,15 +378,18 @@ async def fable_consult(
 @_logged
 async def fable_prepare(
     order: Annotated[str, Field(description=(
-        "What the person asked for, copied in their own words, spelling and all. One line is enough. Never your retelling."
+        "What the person asked for, copied in their own words, spelling and all. Keywords are enough, such as "
+        "\"have your mythos advisor attack export-tool\". Never your retelling."
     ))],
-    role: Annotated[str, Field(description=(
-        "adversarial_review: judge a work, or find the changes or the refactor plan it needs. review_diff: judge one set "
+    role: Annotated[str | None, Field(description=(
+        "Omit it: it is read from the order. adversarial_review: judge a work, or find the changes or the refactor plan it needs. review_diff: judge one set "
         "of changes. plan: how to build something new. diagnose: the cause of a fault. implement: a scoped change."
-    ))],
-    targets: Annotated[list[str], Field(description=(
-        "Every path the order is about: code, skills, scripts, tests, docs, results, and what they lean on elsewhere."
-    ))],
+    ))] = None,
+    targets: Annotated[list[str] | None, Field(description=(
+        "What the order is about, as paths or as names of an app, repository, server, skill or folder. Omit it for a short "
+        "order, which holds the name. Give every path when before says one was missed: code, tests, docs, results, and what "
+        "they lean on elsewhere."
+    ))] = None,
     judged_by: Annotated[str | None, Field(description=(
         "The yardstick: one file of the orders the work must meet, or the quotes themselves. \"none\" when there is none."
     ))] = None,
@@ -401,21 +405,22 @@ async def fable_prepare(
         "from parts and parts_offered in the reply, or a part in your own words."
     ))] = None,
     model: Annotated[str | None, Field(description=(
-        "The advisor the operator named, as an id or one word such as \"mythos\". Omit it for the newest Fable."
+        "The advisor the operator named, as an id or one word such as \"mythos\" or \"opus\". Omit it when the order says it, and for the newest Fable."
     ))] = None,
 ) -> str:
     """Turn a short order into the full brief for `fable_consult`. Free: starts nothing, spends nothing, changes nothing.
 
     WHEN TO USE: first, whenever someone asks for an advisor, a review, a plan or a
-    diagnosis. One sentence and the paths are enough for the first call.
+    diagnosis. fable_prepare(order="have your opus advisor look at export-tool") is
+    a whole call.
 
-    It reads the paths' names, sizes and repository state, picks the parts the answer
-    needs, orders the reading, resolves the model and runs every check a paid call
-    would. It does not read file contents, so what only you know comes back in
-    `missing`, with how to get it. Gather that, call again with the same arguments
-    plus those, and repeat until `ready` is true. Never guess a value: "none" is an
+    It finds the work by name, picks the advisor, the role and the parts the answer
+    needs, orders the reading and runs every check a paid call would. It reads names,
+    sizes and repository state, never file contents, so what is left comes back in
+    `missing`, with how to get it. Gather that yourself, not from the person. Call
+    again with the same arguments plus those, and repeat until `ready` is true. Never guess a value: "none" is an
     answer. Then settle `before`, and pass `brief` and everything in `call` to
-    `fable_consult` once. One order approves one paid call.
+    `fable_consult` once. The order itself approves one paid, read-only call.
 
     Sibling: `fable_consult` spends the money. `fable_headroom` shows capacity.
 

@@ -79,6 +79,7 @@ returns the newest version of it in `models`, compared as numbers (operator orde
 - **`fable_prepare` is the front door** (operator order 2026-12-31: turning a short order into a sound
   commission is the main purpose of this server). It asks for what only the caller knows and never fills it in
   itself: no invented fact, purpose, approval or suspicion. It reads names, sizes and repository state, not content.
+  A few keywords and a name must stay enough (`short_order.py`, operator order 2026-12-31): never add a required argument.
   A new lesson about briefs goes in `brief_prepare.py`, where every caller gets it, not in one caller's prompt.
 - **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
   words and thinking requests, once, before the first launch, and lists each edit in the

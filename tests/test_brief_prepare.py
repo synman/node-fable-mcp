@@ -105,6 +105,7 @@ def test_quotes_can_be_the_yardstick(repo):
 
 
 @pytest.mark.parametrize("order, role, wanted", [
+    ("attack refactor-kit", "adversarial_review", ["verdict", "requirements", "findings", "keep", "not_judged"]),
     ("review this", "adversarial_review", ["verdict", "requirements", "findings", "keep", "not_judged"]),
     ("list all required changes", "adversarial_review", ["verdict", "requirements", "changes", "keep", "not_judged"]),
     ("why does the plan step crash", "diagnose", ["cause", "fix", "not_judged"]),
@@ -126,7 +127,8 @@ def test_a_family_word_names_its_newest_version_in_both_tools(repo, monkeypatch)
     assert _prepare([repo], model="saga")["call"]["model"] == "maker-saga-5-10"
     with pytest.raises(FableError):
         runner.validate_model("maker")
-    out = _prepare([repo], order="ask your saga advisor")
+    assert _prepare([repo], order="ask your saga advisor")["call"]["model"] == "maker-saga-5-10"
+    out = _prepare([repo], order="find every place in this work that still says saga and tell me why")
     assert out["call"]["model"] == "maker-tale-6" and any('model="saga"' in b for b in out["before"])
 
 
@@ -163,7 +165,7 @@ def test_a_repo_role_grants_the_repository(repo):
 
 
 @pytest.mark.parametrize("args, wanted", [
-    ({"order": " "}, "invalid_brief"), ({"role": "nope"}, "invalid_role"), ({"targets": []}, "invalid_material"),
+    ({"order": " "}, "invalid_brief"), ({"role": "nope"}, "invalid_role"),
     ({"targets": ["/no/such"]}, "invalid_material"), ({"model": "nope"}, "invalid_model"),
     ({"about": "key AKIA" + "ABCDEFGHIJKLMNOP"}, "secret_refused"), ({"parts": ["x%d" % i for i in range(27)]}, "invalid_brief"),
 ])
