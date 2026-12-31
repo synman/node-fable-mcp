@@ -19,7 +19,7 @@ _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
     sys.path.insert(0, str(_SERVICES))
 
-from node_fable import config, mcp_grant, runner
+from node_fable import config, runner
 from node_fable.errors import FableError
 
 # The always-on exclusion deny (Task G) — present in every generated

@@ -125,7 +125,6 @@ import shutil
 import signal
 import subprocess
 import threading
-import tempfile
 import time
 import uuid
 

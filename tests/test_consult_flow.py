@@ -18,7 +18,7 @@ _SERVICES = Path(__file__).resolve().parent.parent / "services"
 if str(_SERVICES) not in sys.path:
     sys.path.insert(0, str(_SERVICES))
 
-from node_fable import accounts, call_state, config, mcp_grant, runner, scrub
+from node_fable import accounts, call_state, config, runner, scrub
 from node_fable.errors import FableError
 
 
