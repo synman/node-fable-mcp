@@ -134,7 +134,7 @@ from node_fable.errors import FableError
 log = logging.getLogger(__name__)
 
 # The valid model ids are the ``models`` setting (a JSON list), and the default
-# is the ``default_model`` setting (else the first listed). A caller-supplied
+# is the newest version of the ``default_model`` family (``config.default_model``). A caller-supplied
 # model outside the list is REJECTED before any subprocess launch.
 #
 # The tiers other than the default run DIRECT — no account switcher, no account

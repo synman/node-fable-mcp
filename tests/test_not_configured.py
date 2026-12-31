@@ -283,3 +283,9 @@ def test_a_default_model_of_an_unlisted_family_is_returned_as_written(fake_cli, 
     monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["fam-5-2"]))
     monkeypatch.setenv("NODE_FABLE_DEFAULT_MODEL", "gone-1")
     assert config.default_model() == "gone-1"
+
+
+def test_a_release_date_is_not_a_newer_version(fake_cli, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["fam-4-20250514", "fam-4-6", "fam-4-1-20250805"]))
+    monkeypatch.setenv("NODE_FABLE_DEFAULT_MODEL", "fam")
+    assert config.default_model() == "fam-4-6"

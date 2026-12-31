@@ -53,7 +53,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 | Class | What to do |
 |---|---|
 | `rate_limited` | That account is now in cooldown. An unarmed default call has already tried the others. Retry later |
-| `refused` | Do not resume. A fresh unarmed call has already tried every later model, listed in `fallback_chain`, where `model_unavailable` marks a model the account cannot use: rework the brief. The walk spends again on each model; that never stops you from calling An armed call or a resume tried none |
+| `refused` | Do not resume. A fresh unarmed call has already tried every later model, listed in `fallback_chain`, where `model_unavailable` marks a model the account cannot use: rework the brief. The walk spends again on each model; that never stops you from calling. An armed call or a resume tried none |
 | `timeout` | The reply holds `session_id`. A resume is likely to work but is not proven |
 | `subprocess_error`, `malformed_output` | Read `message` before another paid call |
 

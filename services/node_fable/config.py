@@ -181,14 +181,17 @@ def models() -> list[str]:
 _VERSION_TAIL_RE = re.compile(r"(?:-\d+)+$")
 
 
-def _family_and_version(model: str) -> tuple[str, tuple[int, ...]]:
+def _family_and_version(model: str) -> tuple[str, tuple[tuple[int, ...], int]]:
     """Split a model id into its family and its version: the trailing run of ``-<digits>``
-    parts is the version, read as numbers, and what is before it is the family. An id
-    with no such tail is a family with an empty version."""
+    parts is the version, read as numbers, and what is before it is the family. A last
+    part of eight digits is a release date, not a version number: it only decides
+    between two ids of one version. An id with no tail has an empty version."""
     tail = _VERSION_TAIL_RE.search(model)
     if not tail:
-        return model, ()
-    return model[: tail.start()], tuple(int(n) for n in tail.group().split("-")[1:])
+        return model, ((), 0)
+    parts = tail.group().split("-")[1:]
+    date = int(parts.pop()) if len(parts[-1]) == 8 else 0
+    return model[: tail.start()], (tuple(int(n) for n in parts), date)
 
 
 def default_model() -> str:

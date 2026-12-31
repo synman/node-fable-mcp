@@ -207,6 +207,8 @@ Version 2.5.2 passes over a model the account cannot use, where 2.5.0 and 2.5.1 
 Version 2.5.3 no longer takes a 400 or 403 that only mentions the model, such as a prompt too long for it, as a model the account cannot use. To upgrade, restart the server.
 Version 2.5.4 says the spend of that walk never stops an agent, and reads `default_model` as a family: the default is the newest version of it in `models`. A setting that names an older version now gives the newer one. To upgrade, restart the server.
 
+Version 2.5.5 no longer reads the release date in an id such as `name-4-20250514` as a version number. To upgrade, restart the server.
+
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
 
