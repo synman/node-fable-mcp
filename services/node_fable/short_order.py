@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 SHORT_WORDS = 14  # a longer order is a text to read closely, whatever its words
 OWN_WORDS = 4  # and so is one with more words left than this, once the asking words are taken out
 MOST_HITS = 6
-_SKILL_FOLDERS = (".claude/skills", "skills", "services/skills")
+_SKILL_FOLDERS = ("skills", "services/skills")  # and "skills" inside any hidden folder of a root
 _ROLE_WORDS = (  # the first that matches decides; anything else is a review
     ("review_diff", re.compile(r"\b(?:diff|commit|patch)\b", re.I)),
     ("diagnose", re.compile(r"\b(?:diagnose|debug|why|root[- ]cause)\b", re.I)),
@@ -139,7 +139,8 @@ def catalog() -> list[tuple[str, str, bool]]:
             found.append((name, str(root.parent if root.name == "services" else root), True))
     for root in dict.fromkeys(roots.values()):
         found += [(c.name, str(c), False) for c in _children(root)]
-        for place in _SKILL_FOLDERS:
+        hidden = [f"{c.name}/skills" for c in root.glob(".*") if c.is_dir()]
+        for place in (*_SKILL_FOLDERS, *hidden):
             found += [(c.name, str(c), False) for c in _children(root / place) if (c / "SKILL.md").is_file()]
     return found
 

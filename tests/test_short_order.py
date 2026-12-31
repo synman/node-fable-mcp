@@ -14,9 +14,9 @@ from node_fable import brief_prepare, short_order  # noqa: E402
 @pytest.fixture
 def desk(tmp_path, monkeypatch, fake_cli):
     """Two projects, a server and two skills, known by name."""
-    for folder in ("alpha/export-tool", "alpha/bench", "beta/bench", "beta/.claude/skills/lane-bench", "beta/notes", "gamma-mcp/services", "start"):
+    for folder in ("alpha/export-tool", "alpha/bench", "beta/bench", "beta/.agent/skills/lane-bench", "beta/notes", "gamma-mcp/services", "start"):
         (tmp_path / folder).mkdir(parents=True)
-    (tmp_path / "beta/.claude/skills/lane-bench/SKILL.md").write_text("x")
+    (tmp_path / "beta/.agent/skills/lane-bench/SKILL.md").write_text("x")
     (tmp_path / "alpha/export-tool/results.json").write_text("{}")
     (tmp_path / "gamma-mcp/services/gamma.py").write_text("x")
     roots = tmp_path / "roots"
@@ -56,7 +56,7 @@ def test_the_role_is_read_from_the_order(order, role):
 ])
 @pytest.mark.parametrize("advisor, model", [("saga", "maker-saga-5"), ("Tale", "maker-tale-6")])
 @pytest.mark.parametrize("name, path", [("export-tool", "alpha/export-tool"), ("export tool", "alpha/export-tool"),
-                                        ("notes", "beta/notes"), ("gamma-mcp", "gamma-mcp"), ("lane-bench", "beta/.claude/skills/lane-bench")])
+                                        ("notes", "beta/notes"), ("gamma-mcp", "gamma-mcp"), ("lane-bench", "beta/.agent/skills/lane-bench")])
 def test_any_wording_any_advisor_any_name(desk, asks, advisor, model, name, path):
     call = brief_prepare.prepare(order=asks.format(advisor, name))["call"]
     assert call == {"role": "adversarial_review", "material": [f"{desk}/{path}"], "model": model}
@@ -83,12 +83,12 @@ def test_each_kind_of_name_is_found(desk):
     assert short_order.find("beta") == ([f"{desk}/beta"], [])
     assert short_order.find("gamma-mcp") == ([f"{desk}/gamma-mcp"], [])
     assert short_order.find("mcp__gamma-mcp__run") == ([f"{desk}/gamma-mcp"], [])
-    assert short_order.find("lane-bench") == ([f"{desk}/beta/.claude/skills/lane-bench"], [])
+    assert short_order.find("lane-bench") == ([f"{desk}/beta/.agent/skills/lane-bench"], [])
     assert short_order.find(f"{desk}/beta/notes") == ([f"{desk}/beta/notes"], [])
 
 
 def test_a_shared_name_means_the_one_near_the_caller_and_the_others_are_named(desk, monkeypatch):
-    everywhere = {f"{desk}/alpha/bench", f"{desk}/beta/bench", f"{desk}/beta/.claude/skills/lane-bench"}
+    everywhere = {f"{desk}/alpha/bench", f"{desk}/beta/bench", f"{desk}/beta/.agent/skills/lane-bench"}
     assert set(short_order.find("bench")[0]) == everywhere
     monkeypatch.chdir(desk / "beta")
     hits, others = short_order.find("bench")
