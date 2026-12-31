@@ -214,6 +214,8 @@ Version 2.5.6 reads a safeguard stop from `stop_reason`. Before it, a real stop 
 Version 2.5.7 can limit the command's own tools. Before it, an unarmed run was offered all of them: file edits were refused, but it could make a worktree, schedule a prompt or message another session. The role text now says which shell reads run, and a reviewer gives the full list when the brief asks for one. To upgrade, set `builtin_tools` and `builtin_tools_args`, then restart the server.
 Version 2.6.0 helps a caller frame the request: the tool text asks for the parts of a sound brief, the skill holds a template, and `dry_run=True` shows the role text, the brief and what it lacks at no cost. To upgrade, restart the server.
 
+Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.
+
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
 

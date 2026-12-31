@@ -1309,6 +1309,8 @@ def _dry_run(*, role: str, brief: str, material=None, confirmed=False, session_i
     if not isinstance(brief, str) or not brief.strip():
         raise FableError("invalid_brief", EMPTY_BRIEF)
     resolved = validate_model(model)
+    if session_id:  # the stored row decides this, so it needs no account
+        call_state.validate_resume(call_state.CallStateStore(config.call_state_path()), session_id, role)
     add_dir_roots(material, target_repo, role)
     sent = scrub.alias_internal_names(brief) if alias_internal_names else brief
     system_prompt = prompts.build_prompt(role, confirmed=confirmed, material=material, scope=scope,

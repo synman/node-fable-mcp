@@ -65,3 +65,9 @@ def test_the_template_and_the_rules_a_caller_needs_are_in_the_skill():
     for part in ("THE ORDER, in the words", "THE ANSWER must hold", "JUDGED BY", "READ, in this order", "Not here:",
                  "BOUNDS from the person", "BOUNDS from me", "BEFORE YOU ANSWER", "Keep your suspicions out", "the operator named a model", "`dry_run=True`"):
         assert part in SKILL, part
+
+
+def test_a_dry_run_refuses_a_resume_of_an_unknown_session():
+    with pytest.raises(FableError) as refusal:
+        runner.consult(role="adversarial_review", brief="Read a/b.", session_id="no-such-session", dry_run=True)
+    assert refusal.value.error_class == "unknown_session"
