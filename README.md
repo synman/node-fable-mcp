@@ -144,7 +144,7 @@ explicit `[]` is the operator's deliberate choice of none.
 | `child_env_set` | `NODE_FABLE_CHILD_ENV_SET` | none | JSON object of fixed variables set for a launched child |
 | `secret_patterns_path` | `NODE_FABLE_SECRET_PATTERNS_PATH` | built-in list | JSON file, or `.py` file defining `SECRET_PATTERNS`, that replaces the built-in secret patterns |
 | `extra_internal_tlds` | `NODE_FABLE_EXTRA_INTERNAL_TLDS` | none | Comma-separated extra top-level domains the optional hostname aliasing treats as internal |
-| `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per consultation, passed through `{budget_usd}` |
+| `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per launch, passed through `{budget_usd}`. A declined call that moves down the `models` list is a new launch on each model |
 | `timeout_s` | `NODE_FABLE_TIMEOUT_S` | `3600` | Subprocess timeout; on expiry the whole process group is killed (a `plan` at high effort died at an earlier 900s default with all work lost) |
 | `cooldown_s` | `NODE_FABLE_COOLDOWN_S` | `3600` | How long a rate-limited account is held out of the selector |
 | `log_level` | `NODE_FABLE_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO` or `WARNING`; read at start |
@@ -200,6 +200,8 @@ To upgrade, restart the server. A server the census has never measured, or could
 not read, still needs a census run.
 
 Version 2.5.0 adds the `pinned_accounts` setting. It also moves a declined prompt down the `models` list by itself and keeps each declined prompt in `safeguard-stops.jsonl`. To upgrade, restart the server.
+
+Version 2.5.1 says in the `fable_consult` text that such a call spends again on each model. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.

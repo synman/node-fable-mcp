@@ -275,3 +275,9 @@ def test_server_build_sha_survives_unreadable_checkout(monkeypatch, tmp_path):
     diagnostics-only field must never break every payload."""
     monkeypatch.setattr(ENTRY, "SERVICES_DIR", tmp_path / "services")
     assert ENTRY._server_build_sha() is None
+
+
+def test_the_consult_text_says_a_declined_call_spends_again():
+    tool = next(t for t in ENTRY.mcp._tool_manager.list_tools() if t.name == "fable_consult")
+    said = " ".join(tool.description.split())
+    assert "once for every model in the list" in said

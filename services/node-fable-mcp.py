@@ -42,7 +42,7 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.5.0"
+__version__ = "2.5.1"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -257,7 +257,9 @@ async def fable_consult(
 ) -> str:
     """Run a one-shot headless Fable consultation under a selected account.
 
-    COST: every call spends real money (canary: $0.557 for two words).
+    COST: every call spends real money (canary: $0.557 for two words). A fresh
+    unarmed call that a model declines is sent on to each later configured model,
+    so one call can spend up to the cap once for every model in the list.
 
     WRITE GUARD: confirmed=False (default) is UNARMED: read-only (the configured read tools
     and the granted read-only MCP tools; no write tools).

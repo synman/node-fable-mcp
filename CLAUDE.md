@@ -50,7 +50,8 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
 - **Direct-invoke exception.** Every configured model but the default skips the
   selector and the switcher wrapper entirely and runs against whatever account
   is already the active default login — operator decision, so a fallback tier
-  never draws on the isolated account pool. Every other invariant is unchanged
+  never draws on the isolated account pool. A rung reached by falling back is the
+  exception: it picks its account with the selector. Every other invariant is unchanged
   on that path: scrub chokepoint, write guard, call-state, directory-grant
   containment validation, git-write deny.
 - **Read-only MCP tool grant.** The MCP-config and settings payloads (from the
