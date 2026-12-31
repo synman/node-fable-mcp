@@ -60,6 +60,14 @@ def unknown_advisor(order: str) -> str | None:
     return None
 
 
+def left_over(order: str, names: list[str]) -> list[str]:
+    """Words of a short order that are neither an asking word, an advisor nor part of a name that was read."""
+    if not is_short(order):
+        return []
+    used = {part for name in names for part in (name.lower(), *name.lower().split("-"))}
+    return [w for w in _own_words(order) if w.lower() not in used]
+
+
 def is_short(order: str) -> bool:
     """Whether an order is an advisor, a wish and a name, and not a text that spells out what it wants."""
     return len(words(order)) <= SHORT_WORDS and len(_own_words(order)) <= OWN_WORDS

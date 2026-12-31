@@ -292,6 +292,10 @@ def _targets(order, targets) -> tuple[list[str], list[str], list[dict]]:
                             + "If it is a tracker, a note or a ticket, read it with your own tools, save its text as one file in a "
                               "folder of its own, pass that as judged_by, and pass the paths it is about as targets"})
         paths += hits
+    extra = [] if asked or not paths else short_order.left_over(order, [name for name, _h, _o in read])
+    if extra:
+        taken.append(f"I read nothing from {', '.join(extra)}. If one of these names the advisor, pass model. If it names more "
+                     "of the work, pass targets.")
     if not read:
         missing.append({"field": "targets", "give": "every path, or the name of the app, repository, server, skill or folder, that the order is about"})
     return list(dict.fromkeys(paths)), taken, missing

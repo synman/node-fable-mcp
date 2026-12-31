@@ -225,6 +225,8 @@ Version 2.8.1 finds skills in any hidden folder of a root and names no other pro
 
 Version 2.8.2 asks about an advisor that no configured model is named after, and no longer reads that word as part of the work's name. To upgrade, restart the server.
 
+Version 2.8.3 says which words of a short order it read nothing from. To upgrade, restart the server.
+
 Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
 
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.

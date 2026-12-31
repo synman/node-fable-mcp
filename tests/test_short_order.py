@@ -141,3 +141,10 @@ def test_an_advisor_that_is_not_configured_is_asked_about_and_is_not_part_of_the
     agreed = brief_prepare.prepare(order="have your poem advisor attack export-tool", model="maker-saga-5")
     assert "model" not in [m["field"] for m in agreed["missing"]]
     assert short_order.unknown_advisor("ask your best advisor, the saga advisor") is None
+
+
+def test_a_word_that_named_nothing_is_said_out_loud(desk):
+    out = brief_prepare.prepare(order="poem refactor export-tool")
+    assert any(b.startswith("I read nothing from poem.") for b in out["before"])
+    plain = brief_prepare.prepare(order="saga refactor export tool")
+    assert not any(b.startswith("I read nothing") for b in plain["before"])
