@@ -67,7 +67,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.4.4 build=<commit id>
+started version=2.4.5 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):
@@ -104,6 +104,7 @@ The state directory is `~/.node-fable-mcp` unless `state_dir` says otherwise (pr
 | Path | Holds |
 |---|---|
 | `call-state.json` | Sessions, the account of each, and cooldowns. It contains account addresses. |
+| `call-state.json.bak` | The state before the last write, used when a write was cut off. It contains account addresses too (proof: `services/node_fable/call_state.py` `_keep_backup`, `_read_locked`) |
 | `locks/` | One lock file per account, so two consultations do not run on one account at once (proof: `services/node_fable/runner.py` `_attempt`) |
 | `scratch/` | The empty working folder of a running consultation, removed afterwards (same proof) |
 

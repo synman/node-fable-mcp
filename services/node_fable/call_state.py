@@ -1,6 +1,8 @@
 """Shared call-state store — sessions, cooldowns, resume rules.
 
 Single JSON file (state_dir/call-state.json), fcntl-flock'd read-modify-write.
+Each write first copies the present text to call-state.json.bak, and a read that
+finds the file empty or cut short under the lock uses that copy.
 A stdio MCP server is NOT a singleton — every CC session spawns its own
 server process — so this file is the only shared state between them.
 
@@ -107,11 +109,14 @@ class CallStateStore:
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
 
-    def _read_locked(self, fh) -> dict:
-        fh.seek(0)
-        raw = fh.read()
-        if not raw.strip():
-            return {"sessions": {}, "cooldowns": {}}
+    @property
+    def backup_path(self) -> Path:
+        """The last good copy, written before each write. A write is a truncate and then
+        a write in place, so a process killed between the two leaves the file empty or
+        cut short, and with it every session's account pin would be gone."""
+        return self.path.with_name(self.path.name + ".bak")
+
+    def _parse(self, raw: str) -> dict:
         try:
             data = json.loads(raw)
         except (ValueError, TypeError) as exc:
@@ -130,8 +135,66 @@ class CallStateStore:
         data.setdefault("cooldowns", {})
         return data
 
+    def _last_good(self) -> dict | None:
+        """The backup's state, or None when there is no backup that can be read."""
+        try:
+            raw = self.backup_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            log.debug("no call-state backup read type=%s", type(exc).__name__)
+            return None
+        if not raw.strip():
+            return None
+        try:
+            return self._parse(raw)
+        except FableError:
+            log.warning("call-state backup is damaged too")
+            return None
+
+    def _read_locked(self, fh) -> tuple[dict, bool]:
+        """The state, and whether it came from the file itself (False: from the backup).
+
+        Under the lock, a file that is empty or not valid is a write that was cut off,
+        so the backup is the state before that write. With no usable backup, invalid
+        text still refuses. The caller drops a backup's state for a file that was not
+        there at all: that is a fresh start or a deliberate reset."""
+        fh.seek(0)
+        raw = fh.read()
+        if not raw.strip():
+            last = self._last_good()
+            if last is None:
+                return {"sessions": {}, "cooldowns": {}}, True
+            log.warning("call-state file was empty, last good copy used")
+            return last, False
+        try:
+            return self._parse(raw), True
+        except FableError:
+            last = self._last_good()
+            if last is None:
+                raise
+            log.warning("call-state file was damaged, last good copy used")
+            return last, False
+
+    def _keep_backup(self, fh) -> None:
+        """Copy the file's present, valid text aside before it is truncated. Owner-only,
+        and put in place in one step so the backup itself is never half written."""
+        fh.seek(0)
+        raw = fh.read()
+        if not raw.strip():
+            return
+        tmp = self.backup_path.with_name(self.backup_path.name + f".{os.getpid()}.tmp")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(raw)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, self.backup_path)
+        except OSError as exc:  # the write goes on: a missing backup is today's behaviour
+            log.warning("call-state backup not written type=%s", type(exc).__name__)
+
     def _with_locked_state(self, fn: Callable[[dict], Any], write: bool):
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        existed = self.path.exists()
         # 0600: rows carry the consumer-account emails and session→account
         # pins — owner-only, like every credential-adjacent local file
         # (review finding). O_CREAT mode applies on creation; chmod covers a
@@ -146,13 +209,18 @@ class CallStateStore:
         with os.fdopen(fd, "a+", encoding="utf-8") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:
-                data = self._read_locked(fh)
+                data, from_file = self._read_locked(fh)
+                if not from_file and not existed:
+                    data, from_file = {"sessions": {}, "cooldowns": {}}, True
                 result = fn(data)
                 if write:
+                    if from_file:  # never copy damaged text over the last good copy
+                        self._keep_backup(fh)
                     fh.seek(0)
                     fh.truncate()
                     fh.write(json.dumps(data, indent=1, sort_keys=True))
                     fh.flush()
+                    os.fsync(fh.fileno())
                 return result
             finally:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)

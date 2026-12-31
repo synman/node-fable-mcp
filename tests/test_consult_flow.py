@@ -759,14 +759,14 @@ def test_two_resumes_of_one_session_do_not_delete_each_others_scratch_folder(env
     lockers: set[int] = set()
 
     def flock(fd, op):
-        if op == runner.fcntl.LOCK_EX:
+        if op & runner.fcntl.LOCK_EX:  # the wait asks again and again, without blocking
             lockers.add(threading.get_ident())
             if len(lockers) == 2:
                 second_is_waiting.set()
         return real_flock(fd, op)
 
     monkeypatch.setattr(runner, "fcntl", types.SimpleNamespace(
-        flock=flock, LOCK_EX=runner.fcntl.LOCK_EX, LOCK_UN=runner.fcntl.LOCK_UN,
+        flock=flock, LOCK_EX=runner.fcntl.LOCK_EX, LOCK_UN=runner.fcntl.LOCK_UN, LOCK_NB=runner.fcntl.LOCK_NB,
     ))
     survived: list[bool] = []
     results: list[dict] = []
@@ -790,3 +790,56 @@ def test_two_resumes_of_one_session_do_not_delete_each_others_scratch_folder(env
 
     assert survived == [True]
     assert [r["status"] for r in results] == ["ok", "ok"]
+
+
+def _hold_account(account="a@example.com"):
+    """Another consultation on the account: its lock, held on a second open file."""
+    import fcntl
+    holder = open(config.locks_dir() / f"{runner._email_slug(account)}.lock", "w", encoding="utf-8")
+    fcntl.flock(holder.fileno(), fcntl.LOCK_EX)
+    return holder
+
+
+def test_a_call_that_never_gets_its_account_is_refused_and_leaves_nothing(env, monkeypatch):
+    """The wait had no end and sat outside the call's time limit."""
+    spawn = SpawnRecorder([(0, _ok_stdout(), "", False)])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    monkeypatch.setattr(runner.config, "timeout_s", lambda: 0.3)
+    holder = _hold_account()
+    try:
+        with pytest.raises(FableError) as refusal:
+            runner.consult(role="plan", brief="plan it")
+    finally:
+        holder.close()
+    assert refusal.value.error_class == "account_busy"
+    assert spawn.calls == []
+    assert json.loads(config.call_state_path().read_text() or "{}").get("sessions", {}) == {}
+
+
+def test_a_call_cancelled_while_it_waits_for_its_account_never_launches(env, monkeypatch):
+    spawn = SpawnRecorder([(0, _ok_stdout(), "", False)])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    holder = _hold_account()
+    call = runner.Call()
+    runner.bind(call)
+    stop = threading.Timer(0.3, runner.cancel, args=(call,))
+    stop.start()
+    try:
+        out = runner.consult(role="plan", brief="plan it")
+    finally:
+        stop.cancel()
+        runner.bind(None)
+        holder.close()
+    assert spawn.calls == []
+    assert out["status"] == "error" and "cancelled before launch" in out["message"]
+
+
+def test_a_call_runs_once_the_consultation_before_it_ends(env, monkeypatch):
+    spawn = SpawnRecorder([(0, _ok_stdout(), "", False)])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    holder = _hold_account()
+    free = threading.Timer(0.3, holder.close)
+    free.start()
+    out = runner.consult(role="plan", brief="plan it")
+    free.join()
+    assert out["status"] == "ok" and len(spawn.calls) == 1

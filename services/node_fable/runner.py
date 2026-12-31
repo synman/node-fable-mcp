@@ -1015,6 +1015,46 @@ def _scratch_dir_for(session_id: str) -> str:
     return str(d)
 
 
+_LOCK_POLL_S = 0.25
+
+
+def _wait_for_account(lock_fh, account: str) -> bool:
+    """Take the account's lock, waiting for a consultation already on it. True once it
+    is held. False when this call was cancelled, or the server is stopping, while it
+    waited: nothing is launched then. The wait ends after ``timeout_s`` with a refusal,
+    because a consultation holds the lock for at most that long, so a longer wait means
+    several calls are queued on one account and this one has spent a whole call's time
+    without starting."""
+    call = getattr(_current, "call", None)
+    limit = config.timeout_s()
+    began = time.monotonic()
+    waited = False
+    while True:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not waited:  # one line for the whole wait, not one per try
+                waited = True
+                log.info("waiting for a consultation on the same account account=%s", logs.account_tag(account))
+        else:
+            if waited:
+                log.info("account free after a wait account=%s waited_s=%d",
+                         logs.account_tag(account), time.monotonic() - began)
+            return True
+        if _shutting_down or (call is not None and call.cancelled):
+            log.info("consultation cancelled while it waited for its account")
+            return False
+        if time.monotonic() - began >= limit:
+            log.warning("gave up waiting for the account account=%s after_s=%d", logs.account_tag(account), limit)
+            raise FableError(
+                "account_busy",
+                f"another consultation held this account for {int(limit)} seconds, the whole "
+                "time one call may take, and this call never started. Nothing was launched "
+                "or spent. Try again later, or check fable_headroom for another account.",
+            )
+        time.sleep(_LOCK_POLL_S)
+
+
 def _attempt(
     *,
     account: str,
@@ -1063,16 +1103,18 @@ def _attempt(
     # lock exists: nothing has been recorded and nothing can be spent.
     require_launch_configured(direct, git_write_override)
     mint_id = session_id or str(uuid.uuid4())
-    if not session_id:
-        store.record_pending(mint_id, role=role, account=account)
     lock_path = config.locks_dir() / f"{_email_slug(account)}.lock"
     # Per-account file lock held from before the scratch folder is made until after
     # it is removed: two server processes (one per CC session) must not run
     # concurrent consultations on the same account, and two resumes of one session
     # share one folder, which the later one would otherwise empty under the first.
     with open(lock_path, "w", encoding="utf-8") as lock_fh:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        if not _wait_for_account(lock_fh, account):
+            return classify(-1, "", "cancelled before launch", False,
+                            account=account, model=model, session_id=mint_id)
         try:
+            if not session_id:  # after the wait, so a call that never got its turn leaves no row
+                store.record_pending(mint_id, role=role, account=account)
             scratch = _scratch_dir_for(mint_id)
             try:
                 prompt_file = os.path.join(scratch, "system-prompt.md")

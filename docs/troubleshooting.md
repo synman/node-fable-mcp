@@ -237,6 +237,7 @@ Check: the call passes this step.
 | `session_id '...' is not in the call-state store` | `unknown_session` | Start fresh, or check `state_dir` |
 | `session '...' ended in a refusal` | `refused_session` | Rewrite the brief and start fresh |
 | `session '...' is pinned to account` | `account_mismatch` | Switch the active login back, or start fresh |
+| `another consultation held this account` | `account_busy` | Nothing was launched. Try again later, or pick another account with `fable_headroom` |
 
 A `self_review` reply also carries `failure_class` `refused`, although nothing launched (proof: `services/node_fable/call_state.py` `validate_resume`).
 
@@ -280,9 +281,9 @@ You see class `state_corrupt`:
 call-state file <path> holds invalid JSON (...) — refusing to guess; repair or move the file aside.
 ```
 
-Cause: the file is not valid (proof: `services/node_fable/call_state.py` `_read_locked`).
+Cause: the file is not valid and neither is its backup, `call-state.json.bak` (proof: `services/node_fable/call_state.py` `_read_locked`). A write that was cut off does not cause this by itself: the server then reads the backup, which holds the state before that write, and the log says `last good copy used`.
 
-Fix: stop consultations, copy the file, then repair it. If you move it aside, you lose all resumable sessions and cooldowns.
+Fix: stop consultations, copy both files, then repair `call-state.json`. If you move it aside, you lose all resumable sessions and cooldowns: a file that is not there starts empty and the backup is not read.
 
 Check: `fable_headroom` returns `"status":"ok"`.
 

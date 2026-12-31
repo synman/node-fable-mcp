@@ -192,3 +192,55 @@ def test_a_finished_write_drops_old_rows_too_and_keeps_a_row_with_no_time(tmp_pa
     store.record_result("new", role="plan", account="a@example.com", terminal_reason=None, failure_class=None, status="ok")
     assert store.get("old") is None
     assert store.get("untimed") and store.get("new")
+
+
+def _two_sessions(tmp_path):
+    """A store with two finished writes, so the backup holds the first session."""
+    store = _store(tmp_path)
+    for sid in ("s-1", "s-2"):
+        store.record_result(sid, role="plan", account="a@example.com", terminal_reason=None,
+                            failure_class=None, status="ok")
+    return store
+
+
+@pytest.mark.parametrize("left_behind", ["", '{"sessions": {"s-1": {"acc'], ids=["empty", "cut short"])
+def test_a_write_that_was_cut_off_does_not_lose_the_account_pins(tmp_path, left_behind):
+    store = _two_sessions(tmp_path)
+    store.path.write_text(left_behind, encoding="utf-8")  # what a kill between truncate and write leaves
+    row = store.get("s-1")
+    assert row and row["account"] == "a@example.com"
+    assert call_state.validate_resume(store, "s-1", "plan")["account"] == "a@example.com"
+
+
+def test_the_next_write_after_a_cut_off_one_repairs_the_file_and_keeps_the_good_copy(tmp_path):
+    store = _two_sessions(tmp_path)
+    good = store.backup_path.read_text(encoding="utf-8")
+    store.path.write_text("{cut", encoding="utf-8")
+    store.record_result("s-3", role="plan", account="b@example.com", terminal_reason=None,
+                        failure_class=None, status="ok")
+    assert store.backup_path.read_text(encoding="utf-8") == good  # the damaged text never replaced it
+    repaired = json.loads(store.path.read_text(encoding="utf-8"))
+    assert {"s-1", "s-3"} <= set(repaired["sessions"])
+
+
+def test_a_state_file_moved_aside_starts_empty_whatever_the_backup_holds(tmp_path):
+    store = _two_sessions(tmp_path)
+    store.path.unlink()
+    assert store.get("s-1") is None
+
+
+def test_damaged_text_with_a_damaged_backup_still_refuses(tmp_path):
+    store = _two_sessions(tmp_path)
+    store.path.write_text("{not json", encoding="utf-8")
+    store.backup_path.write_text("{nor this", encoding="utf-8")
+    with pytest.raises(FableError) as ei:
+        store.get("s-1")
+    assert ei.value.error_class == "state_corrupt"
+
+
+def test_the_backup_is_owner_only_and_holds_the_state_before_the_last_write(tmp_path):
+    store = _two_sessions(tmp_path)
+    assert store.backup_path.stat().st_mode & 0o777 == 0o600
+    before_last = json.loads(store.backup_path.read_text(encoding="utf-8"))
+    assert set(before_last["sessions"]) == {"s-1"}
+    assert not list(tmp_path.glob("*.tmp"))

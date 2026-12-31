@@ -39,6 +39,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 | `refused_session` | Rework the brief and start fresh |
 | `account_mismatch` | The active login changed. Start fresh, or ask the operator to switch back |
 | `no_active_account` | The fallback model needs a logged-in account |
+| `account_busy` | Other consultations held the account for a whole call's time. Nothing ran. Try later |
 | `no_headroom` | No eligible account. Read `accounts` in the reply, then wait or ask the operator |
 | `not_configured`, `missing_env`, `invalid_setting` | A setting is wrong. The message names it; the operator sets it |
 | `missing_dependency` | A file or command the server needs is unusable. The message says which |
