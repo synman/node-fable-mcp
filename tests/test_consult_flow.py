@@ -1003,3 +1003,37 @@ def test_a_pin_for_a_model_that_is_not_listed_is_refused_by_name(env, monkeypatc
     with pytest.raises(FableError) as refusal:
         config.pinned_accounts()
     assert refusal.value.error_class == "invalid_setting" and "not-a-model" in str(refusal.value)
+
+
+def _unavailable(status=404, text="There's an issue with the selected model (m). It may not exist or you may not have access to it."):
+    return (1, json.dumps({"is_error": True, "api_error_status": status, "terminal_reason": "api_error",
+                           "result": text, "total_cost_usd": 0}), "", False)
+
+
+@pytest.mark.parametrize("rung", [
+    _unavailable(),
+    _unavailable(403, "API Error: 403 Your account does not have access to model m"),
+    _unavailable(400, "API Error: 400 model: m is not supported"),
+], ids=["404", "403 naming the model", "400 naming the model"])
+def test_a_model_the_account_cannot_use_is_passed_over(env, monkeypatch, rung):
+    spawn = SpawnRecorder([_declined(), rung, _answered("fallback-test-2")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["status"] == "ok" and out["model_used"] == "fallback-test-2"
+    assert [r["outcome"] for r in out["fallback_chain"]] == ["refused", "model_unavailable", "ok"]
+
+
+def test_an_error_that_is_not_about_the_model_still_ends_the_walk(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), _unavailable(400, "API Error: 400 prompt is too long")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["failure_class"] == "subprocess_error" and out["model_unavailable"] is False
+    assert len(spawn.calls) == 2
+
+
+def test_the_model_asked_for_being_unavailable_is_an_error_and_starts_no_walk(env, monkeypatch):
+    spawn = SpawnRecorder([_unavailable()])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["failure_class"] == "subprocess_error" and out["model_unavailable"] is True
+    assert len(spawn.calls) == 1 and "fallback_chain" not in out

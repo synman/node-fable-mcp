@@ -202,6 +202,7 @@ not read, still needs a census run.
 Version 2.5.0 adds the `pinned_accounts` setting. It also moves a declined prompt down the `models` list by itself and keeps each declined prompt in `safeguard-stops.jsonl`. To upgrade, restart the server.
 
 Version 2.5.1 says in the `fable_consult` text that such a call spends again on each model. To upgrade, restart the server.
+Version 2.5.2 passes over a model the account cannot use, where 2.5.0 and 2.5.1 stopped the walk there. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
@@ -426,7 +427,9 @@ PITFALLS (all thirteen, numbered — read before first use):
       list by itself, from the model it started on, until one answers. The
       reply then carries fallback_chain and fallback_notice, and its result
       opens with the notice. Each rung reached this way picks its account
-      with the account selector; a pinned model keeps its own account. An
+      with the account selector; a pinned model keeps its own account. A
+      rung that is rate limited, or whose model the account cannot use, is
+      passed over. An
       armed call and a resume never move down: they return refused, and
       naming the next model is then the caller's step. Every declined prompt
       is kept in safeguard-stops.jsonl in the state directory for review.

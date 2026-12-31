@@ -76,7 +76,7 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
 - Ladder state between calls: the server holds none. Inside one fresh unarmed call it
   walks the configured models, in order, when a model declines (operator order
   2026-12-31, `runner.consult`): each rung picks its account with the selector, a
-  pinned model keeps its own, and an armed call or a resume never walks. Every
+  pinned model keeps its own, a rung whose model the account cannot use is passed over, and an armed call or a resume never walks. Every
   declined prompt is kept in `safeguard-stops.jsonl` (`safeguard_log.py`), because
   the ordinary log never carries a brief.
 - Editing the account switcher or the accounts command (external programs).

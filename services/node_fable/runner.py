@@ -750,6 +750,22 @@ def _looks_refused(result_text: str | None) -> bool:
     return bool(_REFUSAL_OPENER_RE.search(text))
 
 
+_MODEL_WORD_RE = re.compile(r"\bmodel\b", re.IGNORECASE)
+
+
+def _model_unavailable(data: dict) -> bool:
+    """Whether an error result says the MODEL is not there or not allowed, as against
+    the prompt or the account being at fault. Measured 2026-12-31 against a fake model
+    service: a 404 comes back as an error result with ``api_error_status`` 404 and the
+    command's own "issue with the selected model" text, at no cost; a 400 or a 403
+    carries the service's message, which is read for the word "model". The fallback
+    ladder passes such a rung over. Nothing else reads this."""
+    status = data.get("api_error_status")
+    if status == 404:
+        return True
+    return status in (400, 403) and bool(_MODEL_WORD_RE.search(str(data.get("result") or "")))
+
+
 def _rate_limited_payload(blob: str, account: str) -> dict:
     if _SEVEN_DAY_RE.search(blob):
         attribution = "7d"
@@ -869,6 +885,8 @@ def classify(
             "returncode": rc,
             "session_id": session_id,
             "terminal_reason": data.get("terminal_reason"),
+            "api_error_status": data.get("api_error_status"),
+            "model_unavailable": _model_unavailable(data),
             "message": scrub.redact_secrets(
                 str(data.get("result") or stderr or "error result").strip()[-2000:]
             ),
@@ -1227,8 +1245,8 @@ def consult(
     versions newest first, then the next less capable model's versions, and so on. When
     the model that ran trips its safeguards (``refused``), the prompt is recorded
     (``safeguard_log``) and the next model in the list is tried, whichever model the call
-    started on, until one answers. A rung that is rate limited, or cannot run at all, is
-    passed over. Any other failure ends the walk with that failure. A rung reached by
+    started on, until one answers. A rung that is rate limited, cannot run at all, or names a
+    model the account cannot use, is passed over. Any other failure ends the walk with that failure. A rung reached by
     falling back picks its account with the account selector, as the default model does
     (operator order 2026-12-31), and not from the active login; a pinned model still
     uses its own account.
@@ -1266,6 +1284,8 @@ def consult(
             chain.append({"model": rung, "outcome": exc.error_class, "session_id": None})
             continue
         outcome = "ok" if out.get("status") == "ok" else out.get("failure_class")
+        if out.get("model_unavailable"):  # this account cannot use that model: not a stop
+            outcome = "model_unavailable"
         chain.append({"model": rung, "outcome": outcome, "session_id": out.get("session_id")})
         if outcome == "ok":
             notice = (f"⚠️ ANSWERED BY {out.get('model_used') or rung} after {first} declined "
@@ -1279,7 +1299,7 @@ def consult(
             _record_safeguard_stop(out, **noted)
             declined = out
             continue
-        if outcome == "rate_limited":
+        if outcome in ("rate_limited", "model_unavailable"):
             continue
         out["fallback_chain"] = chain
         return out
