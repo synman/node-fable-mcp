@@ -338,6 +338,11 @@ def prepare(*, order: str, role: str | None = None, targets: list[str] | None = 
     if parts and len(parts) > 26:
         raise FableError("invalid_brief", "parts holds more than 26 entries. Merge some.")
     targets, taken, unfound = _targets(order, targets)
+    stranger = short_order.unknown_advisor(order) if model is None else None
+    if stranger:
+        known = ", ".join(sorted({config.family_word(m) for m in config.models()}))
+        unfound.append({"field": "model", "give": f"the order names a \"{stranger}\" advisor and no configured model has that "
+                        f"name. Configured here: {known}. Say so to the person, then pass model with the one they agree to"})
     if model is None:
         model = short_order.advisor(order)
         if model:

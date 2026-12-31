@@ -35,6 +35,7 @@ _NOT_A_NAME = re.compile(
     r"|adversarial\w*|review\w*|refactor\w*|assess\w*|audit\w*|critique|diagnose|debug|why|root|cause|root-cause|plan|design|roadmap"
     r"|diff|commit|patch|implement|build|changes|fix|fixes|improve\w*|recommend\w*|advisors?|advice|opinion|second|results?|published"
     r"|skills?|tools?|apps?|mcp|server|repo|repository|folder|directory|dir|project|tracker|topic|code|scripts?|programs?)$", re.I)
+_ANY_ADVISOR = re.compile(r"^(?:best|good|new\w*|own|strong\w*|trusted|other|another)$", re.I)
 _THIS_PLACE = re.compile(r"\b(?:this|here|the current)(?:\s+(?:repo|repository|app|project|folder|directory|dir|tool|skill|code|mcp|server))?\s*[.!?]*$", re.I)
 
 
@@ -45,7 +46,18 @@ def words(order: str) -> list[str]:
 def _own_words(order: str) -> list[str]:
     """What is left of an order when the asking words and the advisors are taken out."""
     families = {config.family_word(m) for m in config.models()}
+    families.add(unknown_advisor(order))
     return [w for w in words(order) if not _NOT_A_NAME.match(w) and w.lower() not in families]
+
+
+def unknown_advisor(order: str) -> str | None:
+    """The word an order puts before "advisor" when no configured model family has it."""
+    families = {config.family_word(m) for m in config.models()}
+    for found in re.finditer(r"(?<![\w-])([a-z]+)\s+advisor\b", order, re.I):
+        word = found.group(1).lower()
+        if word not in families and not _NOT_A_NAME.match(word) and not _ANY_ADVISOR.match(word):
+            return word
+    return None
 
 
 def is_short(order: str) -> bool:

@@ -132,3 +132,12 @@ def test_a_forbidden_match_is_never_offered(desk, monkeypatch):
 
 def test_two_advisors_in_one_order_are_not_chosen_between(desk):
     assert short_order.advisor("saga or tale review x") is None
+
+
+def test_an_advisor_that_is_not_configured_is_asked_about_and_is_not_part_of_the_name(desk):
+    out = brief_prepare.prepare(order="have your poem advisor attack export-tool")
+    assert out["call"]["material"] == [f"{desk}/alpha/export-tool"]
+    assert not out["ready"] and "model" in [m["field"] for m in out["missing"]]
+    agreed = brief_prepare.prepare(order="have your poem advisor attack export-tool", model="maker-saga-5")
+    assert "model" not in [m["field"] for m in agreed["missing"]]
+    assert short_order.unknown_advisor("ask your best advisor, the saga advisor") is None
