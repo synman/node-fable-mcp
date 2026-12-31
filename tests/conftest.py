@@ -42,10 +42,8 @@ FAKE_GIT_DENY = [
     "Bash(git * commit *)",
     "Bash(git * push)",
     "Bash(git * push *)",
-    "Bash(sh -c *git commit*)",
-    "Bash(sh -c *git push*)",
-    "Bash(sh -c *git * commit*)",
-    "Bash(sh -c *git * push*)",
+    "Bash(*sh -*c *git *commit*)",
+    "Bash(*sh -*c *git *push*)",
 ]
 FAKE_SETTINGS = {
     "models": json.dumps(FAKE_MODELS),

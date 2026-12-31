@@ -126,7 +126,7 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
   are what the headless engine refuses. Git reads come from a git MCP server's
   `readOnlyHint` tools via the MCP tool grant.
 - **The git-write deny is argv-pattern matching only.** It covers `git commit`/`git push`,
-  the same with options before the verb, and their `sh -c` forms. A pattern is only
+  the same with options before the verb, and their `sh -c`, `bash -c` and `zsh -c` forms. A pattern is only
   proved by a run: `git -C * commit:*` sat in the list until 2026-12-26 and matched
   nothing, so an armed call could commit with `git -C`, and until 2026-12-31 the `sh -c` patterns
   missed an option before the verb for the same reason. It does NOT cover a
