@@ -131,11 +131,11 @@ explicit `[]` is the operator's deliberate choice of none.
 | `armed_tools` | `NODE_FABLE_ARMED_TOOLS` | none | JSON list of the tool names `confirmed=True` adds |
 | `git_write_deny_tools` | `NODE_FABLE_GIT_WRITE_DENY_TOOLS` | none (required unless the caller overrides) | JSON list of tool patterns that deny git commit and push on every launch |
 | `mcp_config_template` | `NODE_FABLE_MCP_CONFIG_TEMPLATE` | none | JSON object template of the MCP-config payload |
-| `settings_template` | `NODE_FABLE_SETTINGS_TEMPLATE` | none | JSON object template of the settings payload |
+| `settings_template` | `NODE_FABLE_SETTINGS_TEMPLATE` | none | JSON object template of the settings payload. If your command changes models by itself after a safeguard stop, turn that off here: otherwise it answers a flagged request on a model of its own choice, and the `models` order is skipped |
 | `excluded_servers` | `NODE_FABLE_EXCLUDED_SERVERS` | none (required) | JSON list of MCP servers never granted |
 | `denied_tools` | `NODE_FABLE_DENIED_TOOLS` | none (required) | JSON list of qualified tool names never granted, whatever the census says |
 | `forbidden_roots` | `NODE_FABLE_FORBIDDEN_ROOTS` | none (required when a path is granted) | JSON list of paths never grantable, directly or by an ancestor |
-| `jargon_map` | `NODE_FABLE_JARGON_MAP` | none | JSON object, term to replacement, applied to the built role prompt |
+| `jargon_map` | `NODE_FABLE_JARGON_MAP` | none | JSON object, term to plain replacement, applied to the built role prompt and to the prose of the brief. For house words only, never to soften what a brief asks for |
 | `mcp_registry_paths` | `NODE_FABLE_MCP_REGISTRY_PATHS` | none | JSON list of files holding `mcpServers` registrations, a later file wins |
 | `mcp_census_path` | `NODE_FABLE_MCP_CENSUS_PATH` | `~/.node-fable-mcp/mcp-tool-census.json` | Persisted read-only tool census used to build the per-launch grant |
 | `workspace_paths_path` | `NODE_FABLE_WORKSPACE_PATHS_PATH` | `~/.node-fable-mcp/workspace-paths` | Optional `key=path` file the census uses to locate server source |
@@ -208,6 +208,7 @@ Version 2.5.3 no longer takes a 400 or 403 that only mentions the model, such as
 Version 2.5.4 says the spend of that walk never stops an agent, and reads `default_model` as a family: the default is the newest version of it in `models`. A setting that names an older version now gives the newer one. To upgrade, restart the server.
 
 Version 2.5.5 no longer reads the release date in an id such as `name-4-20250514` as a version number. To upgrade, restart the server.
+Version 2.5.6 reads a safeguard stop from `stop_reason`. Before it, a real stop came back as `subprocess_error`, so the walk ended and nothing was recorded. It also says when to use Mythos, and cleans the brief before it is sent: see `clean_brief`. To upgrade, make `settings_template` stop your command from changing models by itself, then restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
@@ -434,7 +435,10 @@ PITFALLS (all thirteen, numbered — read before first use):
       opens with the notice. Each rung reached this way picks its account
       with the account selector; a pinned model keeps its own account. A
       rung that is rate limited, or whose model the account cannot use, is
-      passed over. An
+      passed over. A stop by the service's own safeguards and a reply that
+      declines in words both count, and safeguard_category names the policy
+      area when the service gave one. The walk never climbs to an earlier
+      model, so a Fable decline never reaches Mythos. An
       armed call and a resume never move down: they return refused, and
       naming the next model is then the caller's step. Every declined prompt
       is kept in safeguard-stops.jsonl in the state directory for review.
@@ -449,8 +453,8 @@ Args:
         implement. Sets the system prompt and the effort default; no
         role is structurally barred from confirmed=True.
     brief: The task text, delivered to the subprocess on stdin (never
-        argv). Refused outright on secret-pattern hits; otherwise never
-        rewritten (except optional aliasing, below).
+        argv). Refused outright on secret-pattern hits. Its prose is cleaned
+        before it is sent (clean_brief, below).
     material: Local paths to grant read access to (directory-grant roots; a
         file grants its parent directory). Validated per pitfall 10.
     confirmed: False = unarmed read-only; True = armed writes (see WRITE
@@ -472,11 +476,18 @@ Args:
         Operator-authorized use only (see WRITE GUARD).
     alias_internal_names: When True, applies simple hostname/IP aliasing
         to the brief before sending. Default False.
+    clean_brief: Default True. Two edits, made once before the first launch
+        and never after a stop: a house word from jargon_map becomes its
+        plain replacement, and a request to print the model's own thinking
+        becomes one for the conclusion and its evidence. Code, quotes, log
+        lines, links, paths and names are left as they are. Security work
+        is sent as written, with a note. False sends the brief untouched.
 
 Returns:
     JSON. On success: {status:"ok", role, model_used, session_id,
     cost_usd, duration_ms, num_turns, effort, account, result,
-    fallback_disclosure, permission_denials} — fallback_disclosure is
+    fallback_disclosure, permission_denials, brief_changes,
+    brief_notes} — fallback_disclosure is
     null for the primary tier and a loud banner (also prepended to
     result) when a fallback tier answered. On failure: {status:"error",
     failure_class | error_class, session_id, message, ...} per pitfall
@@ -522,6 +533,7 @@ node-fable-mcp/
 │       ├── source_files.py      # a server's source files and their digest
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
+│       ├── brief_cleaner.py     # plain words in the brief, each edit listed
 │       ├── answer_size.py       # cuts an answer too large to send, and says what was cut
 │       ├── logs.py              # the one logging setup
 │       ├── log_switch.py        # the level switch a running server re-reads

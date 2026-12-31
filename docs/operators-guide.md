@@ -11,6 +11,19 @@ How to run node-fable-mcp day to day. To set it up, see the [install guide](inst
 - A call that names a fallback model runs on the active login and skips the account check. `fable_headroom` shows that login's row with `"is_active": true`, if its address is in `accounts`. The cap is passed in the same way (proof: `services/node_fable/runner.py` `build_direct_argv`).
 - One call can launch more than once. An unarmed, fresh, default-model call that is rate limited tries the next eligible account (proof: `services/node_fable/runner.py` `consult`).
 
+## Fable or Mythos
+
+- Mythos is the same model as the Fable of its version, without some of Fable's cyber and biology safeguards. Anthropic gives it only to verified organizations.
+- Pin each Mythos id to the verified account in `pinned_accounts` (proof: `services/node_fable/config.py` `pinned_accounts`). A pinned call runs there even when the switcher holds that account as disabled (proof: `services/node_fable/runner.py` `_pinned_launch`).
+- When an agent should name it is in the [fable-consultations skill](../services/skills/fable-consultations/SKILL.md).
+
+## The brief is cleaned before it is sent
+
+- House words in `jargon_map` become plain ones, and a request to print the model's thinking becomes one for its conclusion and evidence (proof: `services/node_fable/brief_cleaner.py` `clean`). The reply lists each edit in `brief_changes`.
+- The second edit follows the model maker's own advice. No study shows that swapping single words lowers false stops, so the first is for clear reading. Put only house words in `jargon_map`. Never use it to disguise a request: that breaks the maker's usage policy.
+- After a stop, nothing is reworded and sent again. Read `safeguard-stops.jsonl` in the state directory: each row has the category, the brief that was sent and its edits (proof: `services/node_fable/safeguard_log.py` `record`).
+- A stop can also come from the files a consultation reads. The cleaner cannot see those.
+
 ## Before a consultation
 
 1. Call `fable_headroom`. Read `selector_would_pick`. `null` means no account is eligible for a default-model call (proof: `services/node-fable-mcp.py` `fable_headroom`).
@@ -67,7 +80,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.5.5 build=<commit id>
+started version=2.5.6 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

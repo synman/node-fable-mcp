@@ -42,11 +42,12 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.5.5"
+__version__ = "2.5.6"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
 node-fable-mcp runs one-shot headless consultations with the Fable model through a configured command and account switcher. Search for it when you need Fable-grade reasoning on a bounded artifact: an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation. It is not for interactive back-and-forth.
+Models: omit `model` for the newest Fable. Where `fable_headroom` lists a Mythos id under `pinned_models`, name it for security or life-sciences work that its account is verified for. On other work it is the same model as Fable.
 Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads: the configured read-only tools and the granted read-only MCP tools, with no edits. The configured git-write deny list applies in both states. `fable_headroom` is the eligibility check: it spends nothing, starts no consultation, and may refresh stale usage through the configured accounts command. Call it first when unsure any account has capacity.
 Briefs travel on stdin, never argv. A secret found in a brief refuses the call outright.
 """
@@ -55,7 +56,7 @@ SKILLS_DIR = SERVICES_DIR / "skills"
 _SKILLS, SKILLS_NOT_SERVED = sdk.skills_extension(SKILLS_DIR)
 if _SKILLS:  # a client can refuse to load a served skill; both reads below stay open to it
     INSTRUCTIONS += (
-        "Skill: `fable-consultations`, for results and resuming. If loading it is refused, read "
+        "Skill: `fable-consultations`, for choosing a model, writing the brief, results and resuming. If loading it is refused, read "
         "skill://fable-consultations/SKILL.md as a resource, or the file "
         f"{SKILLS_DIR}/fable-consultations/SKILL.md. Either read is sanctioned.\n"
     )
@@ -209,8 +210,8 @@ async def fable_consult(
     ))],
     brief: Annotated[str, Field(description=(
         "The task text, delivered to the subprocess on stdin (never argv). Refused "
-        "outright on secret-pattern hits; otherwise never rewritten (except optional "
-        "aliasing, see alias_internal_names)."
+        "outright on secret-pattern hits. Its prose is cleaned first (see clean_brief); "
+        "code, quotes, paths and names are not touched."
     ))],
     material: Annotated[list[str] | None, Field(description=(
         "Local paths to grant read access to (directory-grant roots; a file grants its parent "
@@ -232,7 +233,10 @@ async def fable_consult(
     model: Annotated[str | None, Field(description=(
         "One of the configured model ids (the configured default when omitted); "
         "anything else is rejected before launch. `fable_headroom` lists them, and "
-        "which ones are pinned to one account."
+        "which ones are pinned to one account. Omit it for ordinary work. Name a Mythos "
+        "id only for security or life-sciences work that the pinned account's "
+        "organization is verified for: it is the same model as the Fable of its version, "
+        "without some of Fable's cyber and biology safeguards, so it is no stronger elsewhere."
     ))] = None,
     effort: Annotated[str | None, Field(description=(
         "low/medium/high/xhigh/max; default per role; raising it costs real time, "
@@ -253,6 +257,12 @@ async def fable_consult(
         "When True, applies simple hostname/IP aliasing to the brief before sending. "
         "Default False."
     ))] = False,
+    clean_brief: Annotated[bool, Field(description=(
+        "Default True: plain words for the configured house words, and a request to print "
+        "the model's thinking becomes one for its conclusion and evidence. Each edit is "
+        "listed in brief_changes, advice in brief_notes. It never softens what the brief "
+        "asks for. Set False to send the brief exactly as written."
+    ))] = True,
     ctx: Context = None,  # filled by the SDK, never in the input schema
 ) -> str:
     """Run a one-shot headless Fable consultation under a selected account.
@@ -278,6 +288,9 @@ async def fable_consult(
     WHEN TO USE: Fable-grade reasoning on a bounded artifact (a review, plan,
     diagnosis or scoped implementation). Sibling: `fable_headroom`; call it
     first when unsure of capacity.
+
+    MODEL: omit it for the default. Mythos is for verified security or biology
+    work, never a way round a Fable decline. Choosing: the served skill.
 
     PITFALLS: all 13 are in README.md ("fable_consult reference").
 
@@ -306,6 +319,7 @@ async def fable_consult(
                     target_repo=target_repo,
                     git_write_override=git_write_override,
                     alias_internal_names=alias_internal_names,
+                    clean_brief=clean_brief,
                 )
             )
         except FableError as exc:
@@ -389,7 +403,7 @@ def fable_headroom() -> str:
         selector_would_pick: <email|null>, models: [<id>, ...], default_model:
         <id>, pinned_models: {<id>: <email>}}. selector_would_pick is the account
         a fresh default-model fable_consult would try first right now. A model in
-        pinned_models always runs on the account beside it and never on another.
+        pinned_models always runs on the account beside it: read THAT row.
     """
     try:
         store = call_state.CallStateStore(config.call_state_path())

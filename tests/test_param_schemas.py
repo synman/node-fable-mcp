@@ -26,7 +26,7 @@ _spec = importlib.util.spec_from_file_location("nfm_param_schemas", _SERVICES / 
 server = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(server)
 
-EXPECTED_PARAMETERS = 11  # a change here is a deliberate, reviewed act
+EXPECTED_PARAMETERS = 12  # a change here is a deliberate, reviewed act
 
 # tool -> {parameter: (json type, default or None, required)}; a nullable string or
 # array is published as anyOf [T, null] with default null.
@@ -43,6 +43,7 @@ PUBLISHED_SHAPE = {
         "target_repo": ("string|null", None, False),
         "git_write_override": ("boolean", False, False),
         "alias_internal_names": ("boolean", False, False),
+        "clean_brief": ("boolean", True, False),
     },
     "fable_headroom": {},
 }

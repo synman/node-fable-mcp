@@ -17,6 +17,7 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | armed | A call with `confirmed=True`, which may change files. |
 | `armed_stop` | A reply flag: an armed call failed and may have left changes. |
 | brief | The task text you send. It reaches the command on stdin. |
+| `brief_changes`, `brief_notes` | Reply fields: each edit made to the brief before it was sent, and advice about its wording. |
 | canary | A small paid test call, used in the README to show a cost. |
 | census | The file that records which tools of each MCP server only read. |
 | child | The program the server launches for one consultation. |
@@ -42,8 +43,9 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | headroom | 100 minus the percent used. |
 | hooks | Programs your consultation command runs around its tool calls, if it has that feature. |
 | `implement` | The role for a scoped code change. |
-| jargon map | The `jargon_map` setting: words replaced in the server's own role prompt. |
+| jargon map | The `jargon_map` setting: house words replaced by plain ones, in the server's own role prompt and in the prose of a brief. |
 | ladder | The configured models in order. A fresh unarmed call moves down it by itself when a model declines. |
+| Mythos | The same model as Fable without some of its cyber and biology safeguards. Only verified organizations may use it. |
 | `not_in_cswap` | A `fable_headroom` flag: the accounts command did not list this address. |
 | material | The paths you grant for reading. |
 | MCP | Model Context Protocol, the way a client calls a server's tools. |
@@ -56,6 +58,7 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | resume | To continue an earlier session by its `session_id`. |
 | `review_diff` | The role that reviews a set of changes. It never resumes. |
 | role | The kind of task: `adversarial_review`, `review_diff`, `plan`, `diagnose` or `implement`. |
+| `safeguard_category` | The policy area a safeguard stop named, such as `cyber`. |
 | scope | For `plan` only: how detailed the plan should be. |
 | scratch directory | The empty folder a consultation starts in. |
 | secret-pattern list | The patterns that make the server refuse a brief that looks to hold a secret. |

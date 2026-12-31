@@ -5,7 +5,7 @@ future prompts can be tuned to steer the work better. The ordinary log never car
 brief or a reply, so this is its own file: ``state_dir/safeguard-stops.jsonl``, one JSON
 object a line, owner-only. A row holds the time, role, model, effort, session id, whether
 the call was armed, the account's log tag (never its address), the system prompt, the
-brief as it was sent, and the model's own words of refusal.
+brief as it was sent, the edits that made it, and the model's own words of refusal.
 
 A brief reaches a model only after the secret scan passed it, so a row holds no text the
 scan would have refused. Rows older than ``KEEP_DAYS`` are dropped on the next write, so
@@ -50,6 +50,7 @@ def _kept(lines: list[str], cut: float) -> list[str]:
 def record(
     *, role: str, model: str, effort: str | None, session_id: str | None, armed: bool,
     account: str | None, system_prompt: str, brief: str, reply: str | None,
+    category: str | None = None, brief_changes: list[dict] | None = None,
 ) -> bool:
     """Add one declined prompt. True when it was written."""
     now = time.time()
@@ -65,6 +66,8 @@ def record(
         "system_prompt": system_prompt,
         "brief": brief,
         "reply": reply,
+        "category": category,
+        "brief_changes": brief_changes or [],
     }
     target = path()
     try:
@@ -86,6 +89,6 @@ def record(
     except OSError as exc:
         log.error("safeguard stop not recorded type=%s role=%s model=%s", type(exc).__name__, role, model)
         return False
-    log.warning("safeguard stop recorded role=%s model=%s session=%s armed=%s rows=%d",
-                role, model, session_id, bool(armed), len(lines))
+    log.warning("safeguard stop recorded category=%s role=%s model=%s session=%s armed=%s rows=%d",
+                category, role, model, session_id, bool(armed), len(lines))
     return True

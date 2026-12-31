@@ -49,6 +49,10 @@ returns the newest version of it in `models`, compared as numbers (operator orde
   the session ran on another account. Every other invariant is unchanged on that
   path. The direct-invoke exception below covers the models that are neither the
   default nor pinned.
+- **A safeguard stop is an error result.** The command returns it with exit 1 and
+  `stop_reason` `refusal`; `runner._safeguard_stop` reads that before the error branch. The
+  command also changes models by itself unless `settings_template` turns that off
+  (your command's own switch for it), and `_command_switched_models` discloses it.
 - **Direct-invoke exception.** Every configured model but the default skips the
   selector and the switcher wrapper entirely and runs against whatever account
   is already the active default login — operator decision, so a fallback tier
@@ -66,6 +70,10 @@ returns the newest version of it in `models`, compared as numbers (operator orde
 - **`adversarial_review` may resume its own prior session.**
   `review_diff` may not, and keeps the unconditional self-review rejection.
 - A shared prompt fragment describing that granted read-only surface.
+- **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
+  words and thinking requests, once, before the first launch, and lists each edit in the
+  reply. Never add a list of sensitive words to soften, an invented purpose, or a
+  reword-and-resend loop: that is getting round a safeguard, not clean wording.
 - The scrub chokepoint (secret refusal + jargon neutralization) on every
   assembled prompt before any spawn.
 - The write guard: unarmed read-only by default; `confirmed=True` arms;

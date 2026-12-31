@@ -1061,3 +1061,42 @@ def test_the_walk_logs_each_step_and_never_the_brief(env, monkeypatch, caplog):
     assert any("passed over" in line and "reason=model_unavailable" in line for line in lines)
     assert any(line.startswith("fallback answered model=") for line in lines)
     assert not any("BRIEF-TEXT-MARKER" in line for line in lines)
+
+
+def _safeguard(category="cyber"):
+    """The result the command prints for a safeguard stop, captured from a fake model service."""
+    return (1, json.dumps({"type": "result", "subtype": "success", "is_error": True, "stop_reason": "refusal",
+                           "terminal_reason": "api_error", "api_error_status": None, "safety_stops": 2, "total_cost_usd": 0.0004,
+                           "result": f"API Error: Fable 5.2's safeguards flagged this message. Try rephrasing.\n\nDetails: `[{category}]`\n\nMessage ID: msg_1"}), "", False)
+
+
+def test_a_real_safeguard_stop_walks_on_and_is_recorded_with_its_category(env, monkeypatch):
+    spawn = SpawnRecorder([_safeguard(), _answered("fallback-test-1")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["status"] == "ok" and [r["outcome"] for r in out["fallback_chain"]] == ["refused", "ok"]
+    from node_fable import safeguard_log
+    rows = [json.loads(line) for line in safeguard_log.path().read_text().splitlines()]
+    assert [(r["category"], r["brief"]) for r in rows] == [("cyber", "x")]
+
+
+@pytest.mark.parametrize("category, advice", [("cyber", "Rework the brief"), ("reasoning_extraction", "word for word")])
+def test_a_safeguard_stop_is_refused_and_names_the_category(category, advice):
+    rc, out, err, timed_out = _safeguard(category)
+    got = runner.classify(rc, out, err, timed_out, account="a@example.com", model="m", session_id="s")
+    assert got["failure_class"] == "refused" and got["safeguard_category"] == category and advice in got["message"]
+
+
+def test_an_armed_safeguard_stop_never_walks(env, monkeypatch):
+    spawn = SpawnRecorder([_safeguard()])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x", confirmed=True)
+    assert out["failure_class"] == "refused" and len(spawn.calls) == 1 and "fallback_chain" not in out
+
+
+@pytest.mark.parametrize("stops, models, said", [(2, ["fable-test-1", "other"], True), (0, ["fable-test-1", "other"], False),
+                                                 (1, ["fable-test-1"], False)])
+def test_a_model_change_the_command_made_itself_is_disclosed(fake_cli, stops, models, said):
+    data = {"result": "answer", "safety_stops": stops, "modelUsage": {m: {"costUSD": 1.0 / (i + 1)} for i, m in enumerate(models)}}
+    out = runner._ok_payload(data, role="plan", effort="high", account="a@example.com")
+    assert ("SWITCHED MODELS BY ITSELF" in (out["fallback_disclosure"] or "")) is said

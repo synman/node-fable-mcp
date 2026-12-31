@@ -28,10 +28,10 @@ log = logging.getLogger(__name__)
 
 # Vocabulary the PROMPT BUILDER must not emit into constructed role prompts sent
 # to an external consumer account is the ``jargon_map`` setting: term ->
-# neutral replacement (empty by default). The caller's own brief text is
-# NOT rewritten — only refused on secrets. Applied only to builder-constructed
-# prompt text (templates + fragments + the plan role's scope param), never to
-# the caller's brief or to material/target_repo path listings.
+# neutral replacement (empty by default). ``neutralize_jargon``
+# applies it to builder-constructed prompt text (templates + fragments + the plan
+# role's scope param), ``brief_cleaner`` to the prose of the caller's brief, and
+# nothing to the material/target_repo path listings.
 
 _patterns = None
 
@@ -234,6 +234,13 @@ def redact_secrets(text: str) -> str:
     return out
 
 
+def jargon_patterns() -> list[tuple[re.Pattern, str]]:
+    """The ``jargon_map`` setting as (whole-word pattern, replacement) pairs, longest term first."""
+    terms = sorted(config.jargon_map().items(), key=lambda pair: -len(pair[0]))
+    return [(re.compile(r"(?i)\b" + re.escape(term.lower()).replace(r"\ ", r"\s+") + r"\b"), neutral)
+            for term, neutral in terms]
+
+
 def neutralize_jargon(text: str) -> str:
     """Replace the configured vocabulary in BUILDER-constructed prompt text.
 
@@ -242,18 +249,14 @@ def neutralize_jargon(text: str) -> str:
     "Builder text" includes the role templates, the guard/right-sizing
     fragments, AND the caller's ``scope`` parameter (substituted into the
     plan template before this runs — it is treated as builder text by
-    design). The caller's BRIEF and the material/target_repo PATH LISTINGS
-    are never rewritten: the brief is refused on secrets only, and paths are
-    operational addressing Fable must receive verbatim (a neutralized path
+    design). The caller's BRIEF goes through ``brief_cleaner`` instead, which
+    leaves code, quotes and names alone and lists each edit. The
+    material/target_repo PATH LISTINGS are never rewritten: they are operational addressing Fable must receive verbatim (a neutralized path
     is a nonexistent path — review finding).
     """
     out = text
-    for term, neutral in config.jargon_map().items():
-        out = re.sub(
-            r"(?i)\b" + re.escape(term.lower()).replace(r"\ ", r"\s+") + r"\b",
-            lambda _m, _n=neutral: _n,
-            out,
-        )
+    for pattern, neutral in jargon_patterns():
+        out = pattern.sub(lambda _m, _n=neutral: _n, out)
     return out
 
 

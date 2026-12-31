@@ -1,6 +1,6 @@
 ---
 name: fable-consultations
-description: Use before calling fable_consult, or when a consultation was refused, failed, ran long or needs resuming. What to check first, what each result class means and what to do next.
+description: Use before calling fable_consult, when choosing between Fable and Mythos, when writing the brief, or when a consultation was refused, failed, ran long or needs resuming. What to check first, which model to name, what each result class means and what to do next.
 ---
 
 # Fable consultations
@@ -18,6 +18,53 @@ call. `fable_headroom` starts nothing and spends nothing.
 3. `material` is a list of local paths. A file grants its whole folder. All that
    is read stays in a plaintext transcript, so never grant credentials.
 4. Put the task in `brief`. A secret in it refuses the call.
+
+## Choosing a model
+
+| The work | `model` |
+|---|---|
+| A review, plan, diagnosis or build on ordinary code or text | Omit it. The default is the newest Fable |
+| Defensive security on systems you may test: finding, reproducing or fixing flaws, hardening, auth review, detection rules | The newest Mythos id in `pinned_models` |
+| Life-sciences research that the account's organization is verified for | The newest Mythos id in `pinned_models` |
+| A second opinion from a cheaper tier | A later id in `models` |
+
+- **What Mythos is.** The same underlying model as the Fable of the same version, at the
+  same price. Fable's safeguards block most security and research biology work. Mythos runs
+  without some of them. It is not a stronger model for ordinary work.
+- **Why it can feel stronger.** On a flagged topic a Fable request can end up answered by a
+  weaker model. Mythos is stopped less often there, so its own answer comes back. Read
+  `model_used`, `fallback_chain` and `fallback_disclosure` before you compare the two.
+- **Who may use it.** Only organizations that Anthropic verified. Stay inside what the
+  account was verified for. If you do not know that scope, ask the operator.
+- **Never a way round a decline.** When Fable declines, do not send the same brief to Mythos
+  unless the work is in that scope. The server never climbs to Mythos by itself.
+- **It still declines.** Work on breaking widely used cryptography stays blocked, and so does
+  a request to print its reasoning word for word.
+- **One account.** A Mythos call runs only on its pinned account, even when another login is
+  active or the switcher holds that account as disabled. It has no second account to try, so
+  read that account's own row in `fable_headroom`. `selector_would_pick` does not speak for it.
+- **If Mythos declines**, a fresh unarmed call walks on to older Mythos versions, then Fable,
+  then the rest of `models`. A security answer from a later model is weaker: say which one wrote it.
+
+## Writing the brief
+
+1. Give one bounded task, the files to read in `material`, and what a finished answer holds.
+   The consultation cannot see your conversation and cannot ask you a question.
+2. For security work, state the true facts: whose system it is, who approved the test, and the
+   defensive goal. Never invent an approval.
+3. Ask for findings with a file, a line, evidence and a severity. Ask what was not checked.
+4. Ask for reasons or evidence, never for its thinking word for word, nor for a `reasoning`
+   field or a `<thinking>` section. That request is a safeguard stop of its own.
+5. Leave `effort` at the role's default. Use `xhigh` for the hardest work only. A `low` answer
+   looks the same and is shallower.
+6. Leave out what the task does not need: pasted logs, transcripts, rules text. All of it is judged.
+7. Check the answer against the files yourself before you act on it.
+
+The server then cleans the brief once. House words become plain ones, and a plain request for the
+model's thinking becomes one for its conclusion and evidence. Code, quotes, paths and names stay
+as they are. Read `brief_changes` for each edit and `brief_notes` for what it left for you to fix.
+Security work is sent as written: the cleaner never softens it, and neither should you. Pass
+`clean_brief=False` when the exact words matter, such as a review of the wording itself.
 
 ## While it runs
 
@@ -53,7 +100,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 | Class | What to do |
 |---|---|
 | `rate_limited` | That account is now in cooldown. An unarmed default call has already tried the others. Retry later |
-| `refused` | Do not resume. A fresh unarmed call has already tried every later model, listed in `fallback_chain`, where `model_unavailable` marks a model the account cannot use: rework the brief. The walk spends again on each model; that never stops you from calling. An armed call or a resume tried none |
+| `refused` | Do not resume. A fresh unarmed call has already tried every later model, listed in `fallback_chain`, where `model_unavailable` marks a model the account cannot use: rework the brief. `safeguard_category` names the policy area when the service gave one. For `reasoning_extraction` change the wording, not the model. The walk spends again on each model; that never stops you from calling. An armed call or a resume tried none |
 | `timeout` | The reply holds `session_id`. A resume is likely to work but is not proven |
 | `subprocess_error`, `malformed_output` | Read `message` before another paid call |
 
@@ -65,7 +112,7 @@ retried. Read `git status` and `git diff` in the target before any new call.
 - `review_diff` never resumes.
 - `adversarial_review` resumes only its own earlier `adversarial_review` session,
   and only when the material changed and the old context helps.
-- A session stays with the account that made it.
+- A session stays with the account that made it. A Mythos session resumes only on its pinned account.
 - Handing an unarmed `implement` session back with `confirmed=True` arms it.
 
 The full list of pitfalls is in the server's README, "fable_consult reference".

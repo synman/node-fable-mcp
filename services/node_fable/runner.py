@@ -128,7 +128,7 @@ import threading
 import time
 import uuid
 
-from node_fable import account_snapshot, accounts, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
+from node_fable import account_snapshot, accounts, brief_cleaner, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
 from node_fable.errors import FableError
 
 log = logging.getLogger(__name__)
@@ -750,6 +750,27 @@ def _looks_refused(result_text: str | None) -> bool:
     return bool(_REFUSAL_OPENER_RE.search(text))
 
 
+# The command prints the policy area of a safeguard stop as: Details: `[cyber]`
+_SAFEGUARD_CATEGORY_RE = re.compile(r"Details:\s*`?\[([a-z][a-z0-9_]{1,40})\]")
+
+
+def _safeguard_stop(data: dict) -> bool:
+    """Whether the service's own safeguards ended the turn. Measured 2026-12-31 with
+    the command against a fake model service: such a stop is an ERROR result
+    (exit 1, ``is_error`` true, no ``api_error_status``) whose ``stop_reason`` is
+    ``refusal``. Read as a plain error, it ended the fallback walk and was never
+    recorded. ``_looks_refused`` still catches a model that declines in its own words."""
+    return data.get("stop_reason") == "refusal"
+
+
+def _command_switched_models(data: dict) -> bool:
+    """Whether the command itself moved to another model after a safeguard stop, and that
+    one answered. The reply is then not from the model the call named, and the costliest
+    model in ``modelUsage`` can still be the one that declined."""
+    usage = data.get("modelUsage")
+    return bool(data.get("safety_stops")) and isinstance(usage, dict) and len(usage) > 1
+
+
 # The word "model" alone is not enough: a prompt too long "for this model", or a
 # policy message that suggests another model, is about the request.
 _MODEL_UNAVAILABLE_RE = re.compile(
@@ -875,6 +896,24 @@ def classify(
     # surfacing, not silently swallowing) never produces a payload with no
     # id at all.
     session_id = session_id or data.get("session_id")
+    if _safeguard_stop(data):
+        reply = scrub.redact_secrets(str(data.get("result") or "").strip()[-2000:])
+        found = _SAFEGUARD_CATEGORY_RE.search(reply)
+        category = found.group(1) if found else None
+        advice = ("Take out any request to print its reasoning word for word, then start fresh."
+                  if category == "reasoning_extraction" else "Rework the brief and start fresh.")
+        return {
+            "status": "error",
+            "failure_class": "refused",
+            "account": account,
+            "model": model,
+            "refused_tier": model or "(unknown tier)",
+            "safeguard_category": category,
+            "session_id": session_id,
+            "message": (f"the safeguards of {model or 'the model'} stopped this request "
+                        f"(category: {category or 'not named'}). Do not resume this session. {advice}"),
+            "result": reply,
+        }
     if rc != 0 or data.get("is_error"):
         # api_error_status == 429 is the precise signal; the regex fallback
         # runs over STDERR ONLY on this branch — a JSON result whose TEXT
@@ -969,6 +1008,14 @@ def _ok_payload(
     a path with no selector reading (a resume, or the direct fallback tiers)."""
     model_used = _model_used(data)
     disclosure = _fallback_disclosure(model_used, pinned_model)
+    if _command_switched_models(data):
+        used = list(data["modelUsage"])
+        log.warning("command switched models by itself after a safeguard stop models=%s", ",".join(used))
+        disclosure = (
+            f"⚠️ THE COMMAND SWITCHED MODELS BY ITSELF after a safeguard stop (models used: "
+            f"{', '.join(used)}). A weaker model may have written this. The operator turns that "
+            "off in the 'settings_template' setting, so the 'models' list decides the order."
+        )
     result_text = data.get("result")
     if disclosure and isinstance(result_text, str):
         result_text = f"{disclosure}\n\n{result_text}"
@@ -1217,7 +1264,7 @@ _RUNG_PASSED_OVER = frozenset({"no_headroom", "no_active_account", "pinned_accou
 
 
 def _record_safeguard_stop(payload: dict, *, role, brief, material, confirmed, scope, target_repo,
-                           effort, alias_internal_names) -> None:
+                           effort, alias_internal_names, brief_changes) -> None:
     """Keep the prompt a model declined (``safeguard_log``). Never raises."""
     try:
         sent = scrub.alias_internal_names(brief) if alias_internal_names else brief
@@ -1227,12 +1274,33 @@ def _record_safeguard_stop(payload: dict, *, role, brief, material, confirmed, s
             role=role, model=payload.get("model") or "", effort=effort or prompts.ROLE_EFFORT_DEFAULT.get(role),
             session_id=payload.get("session_id"), armed=confirmed, account=payload.get("account"),
             system_prompt=system_prompt, brief=sent, reply=payload.get("result"),
+            category=payload.get("safeguard_category"), brief_changes=brief_changes,
         )
     except Exception as exc:  # the caller still gets the call's own result
         log.error("safeguard stop not recorded type=%s", type(exc).__name__)
 
 
-def consult(
+def consult(*, brief: str, clean_brief: bool = True, **call) -> dict:
+    """One consultation (``_consult_ladder``), sent with the brief ``brief_cleaner`` made.
+
+    The brief is cleaned once, before the first launch, and every model gets the same text.
+    Nothing is reworded after a stop. The reply lists each edit (``brief_changes``) and any
+    advice (``brief_notes``). The brief is scanned for secrets as the caller wrote it too, so
+    an edit cannot break up a secret's shape.
+    """
+    changes, notes = [], []
+    if clean_brief and isinstance(brief, str):
+        cleaned, changes, notes = brief_cleaner.clean(brief)
+        if changes:
+            scrub.scan_or_refuse(brief)
+            brief = cleaned
+    out = _consult_ladder(brief=brief, brief_changes=changes, **call)
+    out["brief_changes"] = changes
+    out["brief_notes"] = notes
+    return out
+
+
+def _consult_ladder(
     *,
     role: str,
     brief: str,
@@ -1245,6 +1313,7 @@ def consult(
     target_repo: str | None = None,
     git_write_override: bool = False,
     alias_internal_names: bool = False,
+    brief_changes: list[dict] | None = None,
 ) -> dict:
     """One consultation, and the fallback ladder when a model declines (operator order
     2026-12-31).
@@ -1268,7 +1337,8 @@ def consult(
                 effort=effort, scope=scope, target_repo=target_repo,
                 git_write_override=git_write_override, alias_internal_names=alias_internal_names)
     noted = dict(role=role, brief=brief, material=material, confirmed=confirmed, scope=scope,
-                 target_repo=target_repo, effort=effort, alias_internal_names=alias_internal_names)
+                 target_repo=target_repo, effort=effort, alias_internal_names=alias_internal_names,
+                 brief_changes=brief_changes)
     out = _consult_one(model=model, **args)
     if out.get("failure_class") != "refused":
         return out

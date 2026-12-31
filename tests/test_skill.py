@@ -136,3 +136,18 @@ def test_the_passed_over_mark_the_skill_names_is_the_one_the_walk_writes():
     skill = (Path(__file__).resolve().parents[1] / "services/skills/fable-consultations/SKILL.md").read_text()
     source = (Path(__file__).resolve().parents[1] / "services/node_fable/runner.py").read_text()
     assert "`model_unavailable`" in skill and 'outcome = "model_unavailable"' in source
+
+
+def test_the_skill_says_when_to_name_mythos_and_when_not():
+    said = " ".join(TEXT.split())
+    for fact in ("same underlying model", "Only organizations that Anthropic verified", "Never a way round a decline",
+                 "never climbs to Mythos by itself", "`selector_would_pick` does not speak for it", "Never invent an approval"):
+        assert fact in said, fact
+    for field in ("model_used", "fallback_chain", "fallback_disclosure", "safeguard_category"):
+        assert f"`{field}`" in TEXT and f'"{field}"' in (SERVICES / "node_fable" / "runner.py").read_text(encoding="utf-8")
+
+
+def test_the_tool_text_and_the_instructions_name_mythos():
+    tool = next(t for t in ENTRY.mcp._tool_manager.list_tools() if t.name == "fable_consult")
+    param = inspect.signature(ENTRY.fable_consult, eval_str=True).parameters["model"].annotation.__metadata__[0].description
+    assert "never a way round a Fable decline" in tool.description and "Mythos" in param and "Mythos" in ENTRY.INSTRUCTIONS
