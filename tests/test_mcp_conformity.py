@@ -46,7 +46,7 @@ server = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(server)
 mcp = server.mcp
 
-EXPECTED_TOOLS = 2  # rule 1: a change here is a deliberate, reviewed act (local count, no outside dependency)
+EXPECTED_TOOLS = 3  # rule 1: a change here is a deliberate, reviewed act (local count, no outside dependency)
 GUARD = "confirmed"  # this server's write-guard: the argument a tool forwards into runner.consult
 EXPECTED_GUARDED = {"fable_consult"}  # pinned so rule 4 cannot go vacuous
 MAX_DESCRIPTION = 2048  # a client's per-tool description cap
@@ -66,6 +66,13 @@ PRIOR = {
     },
     "fable_headroom": {
         "title": "Fable Headroom",
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": False,
+    },
+    "fable_prepare": {  # added 2026-12-31: reads local names, sizes and repository state, and starts no consultation
+        "title": "Fable Prepare",
         "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,

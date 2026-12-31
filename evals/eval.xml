@@ -7,7 +7,7 @@
        answer against the running code/server. -->
   <qa_pair>
     <question>How many tools does the node-fable-mcp server expose over MCP tools/list?</question>
-    <answer>2</answer>
+    <answer>3</answer>
   </qa_pair>
   <qa_pair>
     <question>What is the title annotation of the fable_consult tool?</question>

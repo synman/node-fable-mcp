@@ -72,7 +72,7 @@ def test_stdio_handshake_lists_both_tools_with_annotations(tmp_path):
             if msg.get("id") == 2:
                 break
         tools = {t["name"]: t for t in msg["result"]["tools"]}
-        assert set(tools) == {"fable_consult", "fable_headroom"}
+        assert set(tools) == {"fable_consult", "fable_headroom", "fable_prepare"}
 
         consult_ann = tools["fable_consult"]["annotations"]
         assert consult_ann["title"] == "Fable Consult"

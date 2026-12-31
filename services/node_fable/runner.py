@@ -223,10 +223,14 @@ def validate_model(model: str | None) -> str:
     if model is None:
         return config.default_model()
     if model not in allowed:
+        newest = config.newest_of(model)
+        if newest:
+            return newest
         raise FableError(
             "invalid_model",
             f"model '{model}' is not a valid Fable-consult model — the "
-            f"configured ids are: {', '.join(allowed)}.",
+            f"configured ids are: {', '.join(allowed)}. A family's own word, such as "
+            f"'{config.family_word(allowed[0])}', gives its newest version.",
         )
     return model
 
@@ -1343,10 +1347,14 @@ def consult(*, brief: str, clean_brief: bool = True, dry_run: bool = False, **ca
             scrub.scan_or_refuse(brief)
             brief = cleaned
     if isinstance(brief, str):
+        if brief_frame.FILL_MARK in brief and not dry_run:
+            raise FableError("invalid_brief", brief_frame.UNFILLED)
         notes = brief_frame.notes(brief, call.get("role"), call.get("material"), call.get("target_repo")) + notes
     out = _dry_run(brief=brief, **call) if dry_run else _consult_ladder(brief=brief, brief_changes=changes, **call)
     out["brief_changes"] = changes
     out["brief_notes"] = notes
+    if out.get("status") == "ok" and not dry_run:
+        out["check_answer"] = brief_frame.AFTER
     return out
 
 

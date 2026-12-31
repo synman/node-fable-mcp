@@ -62,8 +62,7 @@ def test_a_dry_run_refuses_what_a_real_call_refuses(args, wanted):
 
 
 def test_the_template_and_the_rules_a_caller_needs_are_in_the_skill():
-    for part in ("THE ORDER, in the words", "THE ANSWER must hold", "JUDGED BY", "READ, in this order", "Not here:",
-                 "BOUNDS from the person", "BOUNDS from me", "BEFORE YOU ANSWER", "Keep your suspicions out", "the operator named a model", "`dry_run=True`"):
+    for part in ("`fable_prepare(order=", "`missing`", "`ready`", "`check_answer`", "Keep your suspicions out", "the operator named a model", "`dry_run=True`"):
         assert part in SKILL, part
 
 

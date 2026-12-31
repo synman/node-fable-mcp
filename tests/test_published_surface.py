@@ -44,9 +44,9 @@ def _reference_text() -> str:
     return text[start:end]
 
 
-def test_exactly_two_tools_registered():
+def test_exactly_three_tools_registered():
     names = sorted(t.name for t in ENTRY.mcp._tool_manager.list_tools())
-    assert names == ["fable_consult", "fable_headroom"]
+    assert names == ["fable_consult", "fable_headroom", "fable_prepare"]
 
 
 def test_the_package_imports_no_mcp_sdk():

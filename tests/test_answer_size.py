@@ -88,8 +88,8 @@ def test_every_tool_cuts_an_answer_that_is_too_large(tmp_path):
     client = Client(tmp_path, env={"HOME": str(tmp_path)})
     try:
         tools = client.ask("tools/list", {})[0]["tools"]
-        assert len(tools) == 2
-        for tool in tools:
+        assert len(tools) == 3
+        for tool in [t for t in tools if t["name"] != "fable_prepare"]:  # its answer holds no account rows
             text, size = client.call(tool["name"], _arguments(tool))
             answer = json.loads(text)
             assert size <= answer_size.LIMIT_BYTES, (tool["name"], size)

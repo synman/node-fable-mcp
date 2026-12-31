@@ -3,8 +3,8 @@
 > Rules for working on `node-fable-mcp`. The user-facing guide is `README.md`.
 
 One-shot headless Fable-model consultations through a configured command and an
-optional account switcher. FastMCP stdio server exposing exactly two tools:
-`fable_consult` (spends real account quota per call) and `fable_headroom` (free
+optional account switcher. FastMCP stdio server exposing exactly three tools:
+`fable_prepare` (free: an order and its paths become the brief), `fable_consult` (spends real account quota per call) and `fable_headroom` (free
 read-only eligibility). A default-model consultation spawns the
 `switcher_command` template followed by the `command_args` template, EXCEPT when
 the selected account is the current default login — the switcher cannot swap
@@ -74,8 +74,12 @@ returns the newest version of it in `models`, compared as numbers (operator orde
   `builtin_tools` takes the command's own tools out of the run (`runner.builtin_tools`,
   measured 2026-12-31). A new built-in tool stays out until it is named there.
 - **Framing lives in the text a caller reads first**: the instructions, the argument
-  descriptions, the skill's template and the free `dry_run` (operator order 2026-12-31).
+  descriptions, the skill, `fable_prepare` and the free `dry_run` (operator order 2026-12-31).
   `brief_frame.py` names only faults the server can check. It never refuses, never judges style.
+- **`fable_prepare` is the front door** (operator order 2026-12-31: turning a short order into a sound
+  commission is the main purpose of this server). It asks for what only the caller knows and never fills it in
+  itself: no invented fact, purpose, approval or suspicion. It reads names, sizes and repository state, not content.
+  A new lesson about briefs goes in `brief_prepare.py`, where every caller gets it, not in one caller's prompt.
 - **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
   words and thinking requests, once, before the first launch, and lists each edit in the
   reply. Never add a list of sensitive words to soften, an invented purpose, or a

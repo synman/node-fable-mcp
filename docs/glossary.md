@@ -33,6 +33,7 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | `error_class` | The field that names why the server refused a call. |
 | Fable | The model this server is built to consult. Also the name of its per-model usage window. |
 | `fable_consult` | The tool that runs a consultation. It spends money. |
+| `fable_prepare` | The free tool that turns a short order into a full brief. |
 | `fable_headroom` | The tool that reports which accounts are eligible. |
 | `failure_class` | The field that names how a consultation failed. |
 | fallback model | Any configured model other than the default. |

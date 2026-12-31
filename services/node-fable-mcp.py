@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """node-fable-mcp — one-shot headless Fable consultations through a configured command.
 
-FastMCP stdio server exposing exactly two tools: `fable_consult` (launch or
-resume a consultation) and `fable_headroom` (read-only account eligibility).
+FastMCP stdio server exposing exactly three tools: `fable_prepare` (turn an order
+into a brief), `fable_consult` (launch or resume a consultation) and
+`fable_headroom` (read-only account eligibility).
 Layout: entry file + `node_fable` package under services/. Everything that
 depends on the machine is a setting (see the README's settings table).
 """
@@ -35,21 +36,21 @@ from pydantic import Field
 
 import fable_sdk as sdk
 from fable_sdk import Context
-from node_fable import accounts, answer_size, call_state, config, logs, runner
+from node_fable import accounts, answer_size, brief_prepare, call_state, config, logs, runner
 from node_fable.errors import FableError
 
 switch = logs.start()  # before the SDK builds its server, which would set logging up itself
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.6.1"
+__version__ = "2.7.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
 node-fable-mcp runs one-shot headless consultations with the Fable model through a configured command and account switcher. Search for it when you need Fable-grade reasoning on a bounded artifact: an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation. Not for back-and-forth.
-The brief decides what a consultation is worth. Before you write one, load the skill below and use its template: the order in its giver's own words, the answer's parts, the yardstick, the reading order, the bounds, none of your suspicions. Then call once with `dry_run=True`, which is free.
-Models: omit `model` for the newest Fable. Where `fable_headroom` lists a Mythos id under `pinned_models`, name it for security or life-sciences work that its account is verified for.
-Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads: the configured read-only tools and the granted read-only MCP tools, with no edits. The configured git-write deny list applies in both states. `fable_headroom` is the eligibility check: it spends nothing, starts no consultation, and may refresh stale usage through the configured accounts command. Call it first when unsure any account has capacity.
+START WITH `fable_prepare`, which is free: give it the order in its giver's own words and the paths it is about. It writes the whole brief, picks the model id and the answer's parts, and names what only you can supply. Repeat until it says ready, then pass its brief and call to `fable_consult`. The brief decides what a consultation is worth.
+Models: omit `model` for the newest Fable. Mythos: model="mythos" gives its newest version. Use it when the operator names it, or for security or life-sciences work its account is verified for.
+Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads. `fable_headroom` is the eligibility check: it spends nothing and starts no consultation. Call it first when unsure any account has capacity.
 A secret found in a brief refuses the call outright.
 """
 
@@ -57,7 +58,7 @@ SKILLS_DIR = SERVICES_DIR / "skills"
 _SKILLS, SKILLS_NOT_SERVED = sdk.skills_extension(SKILLS_DIR)
 if _SKILLS:  # a client can refuse to load a served skill; both reads below stay open to it
     INSTRUCTIONS += (
-        "Skill: `fable-consultations`, for choosing a model, writing the brief, results and resuming. If loading it is refused, read "
+        "Skill: `fable-consultations`, for the whole path: order, brief, model, results, resuming. If loading it is refused, read "
         "skill://fable-consultations/SKILL.md as a resource, or the file "
         f"{SKILLS_DIR}/fable-consultations/SKILL.md. Either read is sanctioned.\n"
     )
@@ -212,12 +213,13 @@ async def fable_consult(
     ))],
     brief: Annotated[str, Field(description=(
         "All the consultation knows: it cannot see your conversation or ask you anything. "
+        "Take it from fable_prepare, which writes it from the order and the paths. By hand: "
         "State (1) the order, copied in its giver's own words; (2) what the answer must hold, "
         "part by part; (3) what the work is judged by, as a file or quotes; (4) what the work "
         "is, in a few sentences; (5) what to read, in what order, what is too large, what is "
         "missing; (6) the bounds: what must not change, what is closed, what a run may cost. "
         "Mark which rules are the giver's and which are yours. Leave out what you suspect is "
-        "wrong, also as a question: it steers the answer. The skill holds a template. A secret "
+        "wrong, also as a question: it steers the answer. A secret "
         "refuses the call. Its prose is cleaned first (see clean_brief)."
     ))],
     material: Annotated[list[str] | None, Field(description=(
@@ -239,8 +241,8 @@ async def fable_consult(
         "any other failure, not only on success."
     ))] = None,
     model: Annotated[str | None, Field(description=(
-        "One of the configured model ids (the configured default when omitted); "
-        "anything else is rejected before launch. `fable_headroom` lists them, and "
+        "One of the configured model ids, or a family's own word such as \"mythos\" for its newest "
+        "version (the configured default when omitted); anything else is rejected before launch. `fable_headroom` lists them, and "
         "which ones are pinned to one account. When the operator names a model, such as \"your "
         "mythos advisor\", pass it, whatever the work. Else omit it for ordinary work, and name a Mythos "
         "id only for security or life-sciences work that the pinned account's "
@@ -299,10 +301,9 @@ async def fable_consult(
     credentials: a secret hit REFUSES the call, and every granted path is read
     by Fable and kept in a PLAINTEXT transcript under the account that ran it.
 
-    WHEN TO USE: Fable-grade reasoning on a bounded artifact (a review, plan,
-    diagnosis or scoped implementation). Sibling: `fable_headroom`, for capacity.
-
-    FIRST: fill the skill's brief template, then call with dry_run=True: free.
+    WHEN TO USE: Fable-grade reasoning on a bounded artifact. Siblings:
+    `fable_headroom` for capacity, and `fable_prepare` FIRST, free: it writes the
+    brief and these arguments. dry_run=True checks a brief changed by hand.
 
     MODEL: omit it for the default. Mythos is for verified security or biology
     work, never a way round a Fable decline.
@@ -362,6 +363,82 @@ async def fable_consult(
         runner.cancel(call)
         raise
     return result
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(
+        title="Fable Prepare",
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+        openWorldHint=False,
+    )
+)
+@_logged
+async def fable_prepare(
+    order: Annotated[str, Field(description=(
+        "What the person asked for, copied in their own words, spelling and all. One line is enough. Never your retelling."
+    ))],
+    role: Annotated[str, Field(description=(
+        "adversarial_review: judge a work, or find the changes or the refactor plan it needs. review_diff: judge one set "
+        "of changes. plan: how to build something new. diagnose: the cause of a fault. implement: a scoped change."
+    ))],
+    targets: Annotated[list[str], Field(description=(
+        "Every path the order is about: code, skills, scripts, tests, docs, results, and what they lean on elsewhere."
+    ))],
+    judged_by: Annotated[str | None, Field(description=(
+        "The yardstick: one file of the orders the work must meet, or the quotes themselves. \"none\" when there is none."
+    ))] = None,
+    about: Annotated[str | None, Field(description="What the work does, for whom, and what it must stay apart from, in two to four sentences.")] = None,
+    read_first: Annotated[list[str] | None, Field(description=(
+        "More to read, in order, each as \"path: what it is\": saved output people see, an earlier answer, a script from elsewhere. Granted too."
+    ))] = None,
+    not_here: Annotated[str | None, Field(description="What a reader of these paths will miss, such as a live machine. \"none\" when nothing.")] = None,
+    their_bounds: Annotated[str | None, Field(description="Limits set by the person who gave the order, quoted. \"none\" when none.")] = None,
+    my_bounds: Annotated[str | None, Field(description="Limits you add: what is closed, what needs a separate yes. \"none\" when none.")] = None,
+    parts: Annotated[list[str] | None, Field(description=(
+        "The parts of the answer, in order. Omit it: they are picked from the role and the order. To change them, use names "
+        "from parts and parts_offered in the reply, or a part in your own words."
+    ))] = None,
+    model: Annotated[str | None, Field(description=(
+        "The advisor the operator named, as an id or one word such as \"mythos\". Omit it for the newest Fable."
+    ))] = None,
+) -> str:
+    """Turn a short order into the full brief for `fable_consult`. Free: starts nothing, spends nothing, changes nothing.
+
+    WHEN TO USE: first, whenever someone asks for an advisor, a review, a plan or a
+    diagnosis. One sentence and the paths are enough for the first call.
+
+    It reads the paths' names, sizes and repository state, picks the parts the answer
+    needs, orders the reading, resolves the model and runs every check a paid call
+    would. It does not read file contents, so what only you know comes back in
+    `missing`, with how to get it. Gather that, call again with the same arguments
+    plus those, and repeat until `ready` is true. Never guess a value: "none" is an
+    answer. Then settle `before`, and pass `brief` and everything in `call` to
+    `fable_consult` once. One order approves one paid call.
+
+    Sibling: `fable_consult` spends the money. `fable_headroom` shows capacity.
+
+    Returns:
+        JSON {status, ready, missing:[{field, give}], next, brief, call:{role,
+        material, model, target_repo?}, before:[...], after:[...], parts,
+        parts_offered, brief_notes, brief_changes}. `before` holds what was found
+        in the paths, such as files not committed. `after` is how to check the
+        answer. A refusal has error_class instead.
+    """
+    def run() -> str:
+        try:
+            return _json(brief_prepare.prepare(
+                order=order, role=role, targets=targets, judged_by=judged_by, about=about, read_first=read_first,
+                not_here=not_here, their_bounds=their_bounds, my_bounds=my_bounds, parts=parts, model=model))
+        except FableError as exc:
+            log.debug("tool fable_prepare returns a refusal")
+            return _json(exc.payload())
+        except Exception as exc:  # fail closed, structured
+            log.error("tool fable_prepare internal error type=%s at=%s", type(exc).__name__, _where(exc))
+            return _json({"status": "error", "error_class": "internal_error", "message": f"{type(exc).__name__}: {exc}"})
+
+    return await anyio.to_thread.run_sync(run, abandon_on_cancel=True)  # a large tree takes seconds
 
 
 def _model_facts() -> dict:

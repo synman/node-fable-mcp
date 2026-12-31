@@ -194,6 +194,19 @@ def _family_and_version(model: str) -> tuple[str, tuple[tuple[int, ...], int]]:
     return model[: tail.start()], (tuple(int(n) for n in parts), date)
 
 
+def family_word(model: str) -> str:
+    """The word people use for a model's family: the last word of its id before the version."""
+    return _family_and_version(model)[0].rsplit("-", 1)[-1].lower()
+
+
+def newest_of(word: str) -> str | None:
+    """The newest listed version of the family people call ``word``, or None when no single family has that name."""
+    named = [m for m in models() if family_word(m) == str(word).strip().lower()]
+    if len({_family_and_version(m)[0] for m in named}) != 1:
+        return None
+    return max((_family_and_version(m)[1], m) for m in named)[1]
+
+
 def default_model() -> str:
     """The model a consult uses when the caller names none: the LATEST listed version of
     the family the ``default_model`` setting names (operator order 2026-12-31), so a

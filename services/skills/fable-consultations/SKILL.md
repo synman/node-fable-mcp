@@ -1,23 +1,38 @@
 ---
 name: fable-consultations
-description: Use before calling fable_consult, when choosing between Fable and Mythos, when writing the brief, or when a consultation was refused, failed, ran long or needs resuming. What to check first, which model to name, what each result class means and what to do next.
+description: Use when someone asks for an advisor, a second opinion, an adversarial review or a plan from Fable or Mythos, before calling fable_consult, when choosing between Fable and Mythos, when writing the brief, or when a consultation was refused, failed, ran long or needs resuming. What to check first, which model to name, what each result class means and what to do next.
 ---
 
 # Fable consultations
 
 `fable_consult` runs one headless turn and spends real money on every launched
-call. `fable_headroom` starts nothing and spends nothing.
+call. `fable_prepare` and `fable_headroom` start nothing and spend nothing.
 
-## Before you call
+## From an order to an answer
 
-1. When unsure of capacity, call `fable_headroom`. It also lists `models`, and under
-   `pinned_models` each model that always runs on one account. A null `selector_would_pick`
-   means no pool account is eligible for a default-model call.
-2. Leave `confirmed` false to read only. `confirmed=True` lets the consultation
-   edit the granted directories at once: set it only on operator approval you can cite.
-3. `material` is a list of local paths. A file grants its whole folder. All that
-   is read stays in a plaintext transcript, so never grant credentials.
-4. Put the task in `brief`. A secret in it refuses the call.
+Someone says "have your advisor review X and give me a plan". The path is always this one.
+
+1. **Prepare, free.** `fable_prepare(order="<their words, copied>", role="adversarial_review", targets=["<every path>"])`.
+   Add `model="mythos"` when they named it. You get a whole draft brief at once.
+2. **Gather what `missing` names**, and nothing else. Its text says how. Most of the worth is in
+   `judged_by`: every order its giver has given about this work, in one file.
+3. **Settle `before`**: files not committed, a grant wider than you meant, a model the order names.
+4. **Prepare again** with the same arguments plus what you gathered, until `ready` is true.
+5. **Send it once**: `fable_consult(brief=<brief>, ...)` with everything in `call`. When unsure of
+   capacity, read `fable_headroom` first. A null `selector_would_pick` means no pool account is
+   eligible for a default-model call.
+6. **Check the answer** with the list in `check_answer`, then report. Build nothing yet.
+
+Example. The order "review the export tool and its published numbers and get me a refactor plan"
+picks these parts by itself: verdict, requirements, results, target shape, packets, carry over,
+what to keep, and what was not judged.
+
+Two rules hold on every call:
+
+- Leave `confirmed` false to read only. `confirmed=True` lets the consultation
+  edit the granted directories at once: set it only on operator approval you can cite.
+- A granted file grants its whole folder. All that is read stays in a plaintext transcript, so
+  never grant credentials. A secret in the brief refuses the call.
 
 ## Choosing a model
 
@@ -47,36 +62,15 @@ call. `fable_headroom` starts nothing and spends nothing.
 - **If Mythos declines**, a fresh unarmed call walks on to older Mythos versions, then Fable,
   then the rest of `models`. A security answer from a later model is weaker: say which one wrote it.
 
-## Writing the brief
+## What makes a brief sound
 
 The consultation has the brief, the granted paths and the role text, and nothing else. It cannot
-see your conversation and cannot ask. Copy this template and fill every line. Write "none" where
-there is nothing, so a gap is a choice and not a slip.
-
-```
-THE ORDER, in the words of the person who gave it:
-"<copied, not retold, spelling and all>"
-THE ANSWER must hold:
-A. <a verdict or summary, with its length>
-B. <each further part, and the fields of each item: evidence with file and line, the exact
-   change, a check that fails today, what it needs, what it depends on>
-C. What was not opened or could not be judged.
-JUDGED BY: <the file or quotes that hold the requirements. Newest wins. Which ones do not bind>
-WHAT IT IS: <two to four sentences: what the work does, for whom, what it must stay apart from>
-READ, in this order:
-1. <path>: <what it is>
-Too large to read whole: <paths, and what to search for>
-Not here: <what a reader will miss, such as the live machine or a script that made a number>
-BOUNDS from the person who gave the order: <quoted>
-BOUNDS from me: <what is closed, must not change, or needs a separate yes, and the cost limit>
-BEFORE YOU ANSWER: check your list against itself. No item needs a later one. Each check fails
-today and only the change can make it pass.
-```
+see your conversation and cannot ask. `fable_prepare` holds the form. These are yours to get right:
 
 1. **Copy the order.** Your retelling is where a request bends. If the order has several parts,
-   check that THE ANSWER has a place for each.
+   check that `parts` has a place for each.
 2. **Keep the giver's rules apart from yours.** A reader treats every line as the order. Your own
-   reading of a rule, such as "this counts as unmet", goes under BOUNDS from me.
+   reading of a rule, such as "this counts as unmet", goes in `my_bounds`.
 3. **Keep your suspicions out.** Do not list weak points, and do not ask about them: "is any typed
    number unchecked?" is a hint. A file marked "read last" is found early too, and a granted folder
    shows all it holds, so do not grant the folder that keeps your list. Compare your own
@@ -91,12 +85,9 @@ today and only the change can make it pass.
 8. Leave `effort` at the role's default. Use `xhigh` for the hardest work only. A `low` answer
    looks the same and is shallower.
 
-Then call once with `dry_run=True`. It is free. Read `role_text`: it sits above your brief, so change
-the role if the two pull apart. Read `brief_notes` and fix what they name. Then send the same call
-without `dry_run`.
-
-When the answer is back, open a sample of its cited lines yourself, check that each part you asked for
-is there, and check the order of its items before anyone builds from it.
+A brief you wrote or changed by hand gets one call with `dry_run=True` first. It is free. Read
+`role_text`: it sits above your brief, so change the role if the two pull apart. Fix what
+`brief_notes` names. Then send the same call without `dry_run`.
 
 The server then cleans the brief once. House words become plain ones, and a plain request for the
 model's thinking becomes one for its conclusion and evidence. Code, quotes, paths and names stay

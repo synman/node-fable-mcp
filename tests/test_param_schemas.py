@@ -26,7 +26,7 @@ _spec = importlib.util.spec_from_file_location("nfm_param_schemas", _SERVICES / 
 server = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(server)
 
-EXPECTED_PARAMETERS = 13  # a change here is a deliberate, reviewed act
+EXPECTED_PARAMETERS = 24  # a change here is a deliberate, reviewed act
 
 # tool -> {parameter: (json type, default or None, required)}; a nullable string or
 # array is published as anyOf [T, null] with default null.
@@ -47,6 +47,19 @@ PUBLISHED_SHAPE = {
         "clean_brief": ("boolean", True, False),
     },
     "fable_headroom": {},
+    "fable_prepare": {
+        "order": ("string", None, True),
+        "role": ("string", None, True),
+        "targets": ("array", None, True),
+        "judged_by": ("string|null", None, False),
+        "about": ("string|null", None, False),
+        "read_first": ("array|null", None, False),
+        "not_here": ("string|null", None, False),
+        "their_bounds": ("string|null", None, False),
+        "my_bounds": ("string|null", None, False),
+        "parts": ("array|null", None, False),
+        "model": ("string|null", None, False),
+    },
 }
 
 

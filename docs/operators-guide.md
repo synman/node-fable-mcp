@@ -26,7 +26,7 @@ How to run node-fable-mcp day to day. To set it up, see the [install guide](inst
 
 ## Before a consultation
 
-1. Write the brief from the skill's template and call once with `dry_run=True`. It launches nothing and reads no account (proof: `services/node_fable/runner.py` `_dry_run`).
+1. Call `fable_prepare` with the order and the paths until it says `ready`. It launches nothing and reads no account (proof: `services/node_fable/brief_prepare.py` `prepare`). For a brief written by hand, call `fable_consult` once with `dry_run=True` (proof: `services/node_fable/runner.py` `_dry_run`).
 2. Call `fable_headroom`. Read `selector_would_pick`. `null` means no account is eligible for a default-model call (proof: `services/node-fable-mcp.py` `fable_headroom`).
 3. Leave `confirmed` false unless the person responsible has approved file changes. `true` lets the consultation change the granted directories at once (proof: `services/node_fable/runner.py` `allowed_tools`).
 4. Grant no path that holds credentials. What the model reads stays in a plaintext transcript (proof: `services/node-fable-mcp.py` `fable_consult`).
@@ -81,7 +81,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.6.1 build=<commit id>
+started version=2.7.0 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

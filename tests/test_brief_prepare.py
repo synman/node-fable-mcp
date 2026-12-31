@@ -1,0 +1,180 @@
+"""An order and some paths become a full brief, and what only the caller knows is asked for."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services"))
+
+from node_fable import brief_prepare, config, runner  # noqa: E402
+from node_fable.brief_frame import AFTER, FILL_MARK  # noqa: E402
+from node_fable.errors import FableError  # noqa: E402
+
+pytestmark = pytest.mark.usefixtures("fake_cli")
+ORDER = ("initiate a full fledged adversarial assessment and review of its guantlet skills, tools, scripts, programs, "
+         "and thus far published results to get back a thorough refactor plan")
+FILLED = {"judged_by": "none", "about": "A tool.", "not_here": "none", "their_bounds": "none", "my_bounds": "none"}
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "work"
+    (root / "raw").mkdir(parents=True)
+    (root / "README.md").write_text("guide")
+    (root / "tool.py").write_text("x = 1")
+    (root / "big.json").write_text("x" * (brief_prepare.LARGE_BYTES + 1))
+    (root / ".gitignore").write_text("raw/\n__pycache__/\n")
+    (root / "raw" / "run.log").write_text("log")
+    _git(root, "init", "-q")
+    _git(root, "add", "README.md", "tool.py", "big.json", ".gitignore")
+    _git(root, "commit", "-qm", "first")
+    return root
+
+
+def _prepare(targets, order=ORDER, role="adversarial_review", **more):
+    return brief_prepare.prepare(order=order, role=role, targets=[str(t) for t in targets], **more)
+
+
+def test_one_line_and_a_path_give_a_whole_draft_and_the_list_of_what_is_missing(repo):
+    out = _prepare([repo])
+    assert out["ready"] is False and [m["field"] for m in out["missing"]] == list(brief_prepare.ASKS)
+    assert out["brief"].count(FILL_MARK) == len(brief_prepare.ASKS)
+    assert f"> {ORDER}" in out["brief"]
+    assert out["parts"] == ["verdict", "requirements", "results", "target_shape", "packets", "carry_over", "keep", "not_judged"]
+
+
+def test_the_draft_states_what_the_paths_hold(repo):
+    (repo / "tool.py").write_text("x = 2")
+    out = _prepare([repo])
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout[:12]
+    assert f"at commit {head} with 1 file not committed: tool.py" in out["brief"]
+    assert f"{repo}/README.md: the work's own guide" in out["brief"]
+    assert f"search them: 1 file over 256 KB, such as {repo.resolve()}/big.json" in out["brief"]
+    before = "\n".join(out["before"])
+    assert "1 file not committed: tool.py" in before and "leaves out: raw/" in before
+
+
+def test_a_filled_draft_is_ready_and_its_call_passes_every_free_check(repo):
+    out = _prepare([repo], **FILLED)
+    assert out["ready"] is True and out["missing"] == [] and FILL_MARK not in out["brief"]
+    assert "requirements" not in out["parts"]  # there is no yardstick to make a table of
+    again = runner.consult(brief=out["brief"], dry_run=True, **out["call"])
+    assert again["model"] == out["call"]["model"] and again["brief_notes"] == []
+
+
+def test_a_paid_call_refuses_an_unfilled_draft_and_launches_nothing(repo, monkeypatch):
+    monkeypatch.setattr(runner, "_consult_ladder", lambda **_k: pytest.fail("launched"))
+    out = _prepare([repo])
+    with pytest.raises(FableError) as refusal:
+        runner.consult(brief=out["brief"], **out["call"])
+    assert refusal.value.error_class == "invalid_brief"
+
+
+def test_an_answer_carries_how_to_check_it(monkeypatch):
+    monkeypatch.setattr(runner, "_consult_ladder", lambda **_k: {"status": "ok"})
+    assert runner.consult(brief="x", role="plan")["check_answer"] == AFTER
+    monkeypatch.setattr(runner, "_consult_ladder", lambda **_k: {"status": "error"})
+    assert "check_answer" not in runner.consult(brief="x", role="plan")
+
+
+def test_the_yardstick_and_first_reads_are_granted_and_come_first(repo, tmp_path):
+    orders = tmp_path / "material" / "orders.md"
+    orders.parent.mkdir()
+    orders.write_text("orders")
+    out = _prepare([repo], **{**FILLED, "judged_by": str(orders)}, read_first=[f"{repo}/tool.py: the entry"])
+    assert out["call"]["material"] == [str(repo), str(orders), f"{repo}/tool.py"]
+    reading = out["brief"].split("READ, in this order:\n")[1]
+    assert reading.startswith(f"1. {orders}: the yardstick") and f"2. {repo}/tool.py: the entry" in reading
+    assert not any("grants its whole folder" in b for b in out["before"])
+    (orders.parent / "my-own-faults.md").write_text("x")
+    out = _prepare([repo], **{**FILLED, "judged_by": str(orders)})
+    assert any("grants its whole folder, with 1 other entries" in b for b in out["before"])
+
+
+def test_quotes_can_be_the_yardstick(repo):
+    assert 'JUDGED BY: "short runs only"' in _prepare([repo], judged_by='"short runs only"')["brief"]
+
+
+@pytest.mark.parametrize("order, role, wanted", [
+    ("review this", "adversarial_review", ["verdict", "requirements", "findings", "keep", "not_judged"]),
+    ("list all required changes", "adversarial_review", ["verdict", "requirements", "changes", "keep", "not_judged"]),
+    ("why does the plan step crash", "diagnose", ["cause", "fix", "not_judged"]),
+    ("judge the results change", "review_diff", ["verdict", "findings", "not_judged"]),
+])
+def test_the_parts_follow_the_role_and_the_order(order, role, wanted):
+    assert brief_prepare.pick_parts(role, order, None, None) == wanted
+
+
+def test_the_callers_own_parts_win_and_can_be_in_their_own_words(repo):
+    out = _prepare([repo], parts=["verdict", "Name the three slowest steps."])
+    assert "B. Name the three slowest steps." in out["brief"] and "packets" in out["parts_offered"]
+
+
+def test_a_family_word_names_its_newest_version_in_both_tools(repo, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["maker-saga-5-2", "maker-saga-5-10", "maker-tale-6"]))
+    monkeypatch.setenv("NODE_FABLE_DEFAULT_MODEL", "maker-tale-6")
+    assert runner.validate_model("Saga") == "maker-saga-5-10"
+    assert _prepare([repo], model="saga")["call"]["model"] == "maker-saga-5-10"
+    with pytest.raises(FableError):
+        runner.validate_model("maker")
+    out = _prepare([repo], order="ask your saga advisor")
+    assert out["call"]["model"] == "maker-tale-6" and any('model="saga"' in b for b in out["before"])
+
+
+def test_an_order_that_builds_on_earlier_work_is_told_to_reuse_its_form(repo):
+    assert any("earlier work" in b for b in _prepare([repo], order="review it, building upon what we did")["before"])
+    assert not any("earlier work" in b for b in _prepare([repo])["before"])
+
+
+def test_two_families_with_one_word_are_not_guessed_between(monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["a-saga-5", "b-saga-6"]))
+    assert config.newest_of("saga") is None
+
+
+def test_credentials_are_named_and_an_example_is_not(repo):
+    (repo / ".env").write_text("x")
+    (repo / ".env.example").write_text("x")
+    said = [b for b in _prepare([repo])["before"] if "look like credentials" in b]
+    assert len(said) == 1 and "/.env." in said[0] and ".env.example" not in said[0]
+
+
+def test_a_folder_with_no_repository_and_a_single_file_both_work(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "b.pyc").write_text("x")
+    (tmp_path / "myenv").mkdir()
+    (tmp_path / "myenv" / "pyvenv.cfg").write_text("x")
+    for path in (tmp_path, tmp_path / "a.txt"):
+        got = brief_prepare.survey(str(path))
+        assert (got["files"], got["commit"], got["changed"]) == (1, None, [])
+
+
+def test_a_repo_role_grants_the_repository(repo):
+    assert _prepare([repo], role="diagnose", order="why")["call"]["target_repo"] == str(repo)
+
+
+@pytest.mark.parametrize("args, wanted", [
+    ({"order": " "}, "invalid_brief"), ({"role": "nope"}, "invalid_role"), ({"targets": []}, "invalid_material"),
+    ({"targets": ["/no/such"]}, "invalid_material"), ({"model": "nope"}, "invalid_model"),
+    ({"about": "key AKIA" + "ABCDEFGHIJKLMNOP"}, "secret_refused"), ({"parts": ["x%d" % i for i in range(27)]}, "invalid_brief"),
+])
+def test_it_refuses_before_any_money_could_be_spent(repo, args, wanted):
+    with pytest.raises(FableError) as refusal:
+        brief_prepare.prepare(**{"order": "x", "role": "plan", "targets": [str(repo)], **args})
+    assert refusal.value.error_class == wanted
+
+
+def test_a_forbidden_path_is_refused_before_it_is_looked_at(tmp_path, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_FORBIDDEN_ROOTS", json.dumps([str(tmp_path)]))
+    monkeypatch.setattr(brief_prepare, "survey", lambda _p: pytest.fail("looked at"))
+    with pytest.raises(FableError) as refusal:
+        _prepare([tmp_path])
+    assert refusal.value.error_class == "forbidden_path"

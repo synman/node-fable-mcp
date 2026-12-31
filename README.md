@@ -1,10 +1,11 @@
 # node-fable-mcp
 
 One-shot headless Fable consultations through a configured command and an
-optional account switcher — a FastMCP stdio server exposing exactly two tools:
+optional account switcher — a FastMCP stdio server exposing exactly three tools:
 
 | Tool | What it does | Costs money |
 |---|---|---|
+| `fable_prepare` | Turn a short order and some paths into the full brief and the call to make, and name what only the caller can supply. Start here | No |
 | `fable_consult` | Launch (or resume) a role-framed headless consultation — adversarial_review, review_diff, plan, diagnose, implement | **Yes** (canary: $0.557 for a two-word brief) |
 | `fable_headroom` | Read-only per-account Fable eligibility (utilization windows, 5h/7d gate, Fable-headroom rank, cooldowns, selector pick) | No |
 
@@ -43,7 +44,7 @@ the launch path above, never eligibility.
 
 - **Python 3.12+** with the `mcp` package, 1.26 or a 2.x (for example in a virtualenv).
   The served skill `fable-consultations` needs `mcp[skills]` 2.4 or later, which
-  brings PyYAML. Without it the two tools are served alone and stderr says so.
+  brings PyYAML. Without it the tools are served alone and stderr says so.
 - **A consultation command** that takes the arguments your templates build and
   reads the brief on stdin. Set `command` (direct launch) and, when accounts are
   switched, `switcher_command` (a template with an `{account}` token).
@@ -68,8 +69,10 @@ For the served skill only: `mcp[skills]` 2.4 or later, which brings PyYAML.
 Outside programs: the consultation command, the accounts command and, when
 accounts are switched, the switcher command, each named by a setting.
 
-For tests only: `pytest`, `pytest-xdist`, `pytest-timeout` and the `git` program,
-which lists the files to scan.
+`git`, which `fable_prepare` uses to read a repository's state. Without it the draft
+lacks the commit and the files not committed.
+
+For tests only: `pytest`, `pytest-xdist`, `pytest-timeout` and the same `git`.
 
 ## Setup
 
@@ -214,6 +217,7 @@ Version 2.5.6 reads a safeguard stop from `stop_reason`. Before it, a real stop 
 Version 2.5.7 can limit the command's own tools. Before it, an unarmed run was offered all of them: file edits were refused, but it could make a worktree, schedule a prompt or message another session. The role text now says which shell reads run, and a reviewer gives the full list when the brief asks for one. To upgrade, set `builtin_tools` and `builtin_tools_args`, then restart the server.
 Version 2.6.0 helps a caller frame the request: the tool text asks for the parts of a sound brief, the skill holds a template, and `dry_run=True` shows the role text, the brief and what it lacks at no cost. To upgrade, restart the server.
 
+Version 2.7.0 adds `fable_prepare`, which writes the brief from a short order. `model` also takes a family's own word, such as `mythos`, for its newest version. A paid call refuses a brief with an unfilled mark, and each answer carries `check_answer`. To upgrade, restart the server.
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
@@ -300,6 +304,23 @@ answer then carries one more field:
 means whole fields were left out, the largest first. A name with `.`, `[`, `]`, `*` or a quote in it is shown as `["name"]`. Any other count in the answer was taken before the cut. The whole reply
 of a consultation stays in the transcript of its `session_id`, under the account that ran it, so read it there and do not
 pay for the call again. The code is `services/node_fable/answer_size.py`.
+
+### fable_prepare (free, start here)
+
+```
+fable_prepare(order="review the export tool and its published numbers and get me a refactor plan",
+              role="adversarial_review", targets=["/path/to/export-tool"], model="mythos")
+# -> ready false, a draft brief, and missing: judged_by, about, not_here, their_bounds, my_bounds
+fable_prepare(..., judged_by="/path/to/material/orders.md", about="...", not_here="none",
+              their_bounds="...", my_bounds="...")
+# -> ready true: pass brief and everything in call to fable_consult
+```
+
+It reads names, sizes and the repository's state, never the content of a file. It picks the parts of
+the answer from the role and from words in the order, such as "refactor", "plan" and "results".
+`before` says what it found: files not committed, files the repository leaves out, a grant that is
+wider than one file, names that look like credentials. A mark it leaves in the draft (`<<FILL`)
+makes a paid call refuse the brief.
 
 ### fable_consult
 
@@ -526,7 +547,7 @@ node-fable-mcp/
 ├── LICENSE
 ├── evals/                       # question set + verifier for the published surface
 ├── services/
-│   ├── node-fable-mcp.py        # FastMCP stdio entry — the two tools
+│   ├── node-fable-mcp.py        # FastMCP stdio entry — the three tools
 │   ├── node-fable-census.py     # CLI that measures the per-server tool census
 │   ├── fable_sdk.py             # the names that differ between mcp 1.x and 2.x
 │   ├── skills/                  # the skill the server serves on mcp 2.4+
@@ -542,6 +563,7 @@ node-fable-mcp/
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
 │       ├── brief_frame.py       # what a brief lacks, from checkable facts
+│       ├── brief_prepare.py     # an order and its paths become a full brief
 │       ├── brief_cleaner.py     # plain words in the brief, each edit listed
 │       ├── answer_size.py       # cuts an answer too large to send, and says what was cut
 │       ├── logs.py              # the one logging setup
