@@ -19,7 +19,9 @@ default); the README has the settings table. Nothing in this tree names a comman
 a model, a tool or a directory of any particular machine. A required setting that is
 unset refuses the call before anything launches ("not configured"), so it spends
 nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
-`excluded_servers`, `denied_tools`) refuse when unset and accept an explicit `[]`.
+`excluded_servers`, `denied_tools`) refuse when unset and accept an explicit `[]`. `default_model` names a family: `config.default_model`
+returns the newest version of it in `models`, compared as numbers (operator order
+2026-12-31).
 
 ## Scope
 

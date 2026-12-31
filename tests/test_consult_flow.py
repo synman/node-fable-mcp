@@ -1049,3 +1049,15 @@ def test_an_error_that_only_mentions_the_model_still_ends_the_walk(env, monkeypa
     _wire(monkeypatch, spawn, rows=("a@example.com",))
     out = runner.consult(role="plan", brief="x")
     assert out["model_unavailable"] is False and len(spawn.calls) == 2
+
+
+def test_the_walk_logs_each_step_and_never_the_brief(env, monkeypatch, caplog):
+    spawn = SpawnRecorder([_declined(), _unavailable(), _answered("fallback-test-2")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    with caplog.at_level("WARNING", logger="node_fable"):
+        runner.consult(role="plan", brief="BRIEF-TEXT-MARKER")
+    lines = [r.getMessage() for r in caplog.records if r.name.startswith("node_fable")]
+    assert any(line.startswith("model declined, trying the next one") for line in lines)
+    assert any("passed over" in line and "reason=model_unavailable" in line for line in lines)
+    assert any(line.startswith("fallback answered model=") for line in lines)
+    assert not any("BRIEF-TEXT-MARKER" in line for line in lines)

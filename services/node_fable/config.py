@@ -9,6 +9,7 @@ FableError("not_configured") naming the setting, and the call spends nothing.
 
 from __future__ import annotations
 
+import re
 import logging
 
 import json
@@ -177,9 +178,30 @@ def models() -> list[str]:
     return _required_list("models", "the list of model ids a consult may use.")
 
 
+_VERSION_TAIL_RE = re.compile(r"(?:-\d+)+$")
+
+
+def _family_and_version(model: str) -> tuple[str, tuple[int, ...]]:
+    """Split a model id into its family and its version: the trailing run of ``-<digits>``
+    parts is the version, read as numbers, and what is before it is the family. An id
+    with no such tail is a family with an empty version."""
+    tail = _VERSION_TAIL_RE.search(model)
+    if not tail:
+        return model, ()
+    return model[: tail.start()], tuple(int(n) for n in tail.group().split("-")[1:])
+
+
 def default_model() -> str:
-    """The model a consult uses when the caller names none: the setting, else the first listed."""
-    return _text("default_model") or models()[0]
+    """The model a consult uses when the caller names none: the LATEST listed version of
+    the family the ``default_model`` setting names (operator order 2026-12-31), so a
+    setting that names an old version, or a family alone, does not hold the default
+    back when a newer version is added to ``models``. Versions compare as numbers, not
+    by their place in the list. Unset: the family of the first listed model. A setting
+    whose family has no listed model is returned as written."""
+    named = _text("default_model") or models()[0]
+    family = _family_and_version(named)[0]
+    versions = [(_family_and_version(m)[1], m) for m in models() if _family_and_version(m)[0] == family]
+    return max(versions)[1] if versions else named
 
 
 def primary_model_prefix() -> str:

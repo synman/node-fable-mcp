@@ -130,3 +130,9 @@ def test_review_diff_never_resumes_as_the_skill_says_and_the_code_does(tmp_path)
     with pytest.raises(errors.FableError) as refusal:
         call_state.validate_resume(store, "plan-one", "review_diff")
     assert refusal.value.error_class == "self_review"
+
+
+def test_the_passed_over_mark_the_skill_names_is_the_one_the_walk_writes():
+    skill = (Path(__file__).resolve().parents[1] / "services/skills/fable-consultations/SKILL.md").read_text()
+    source = (Path(__file__).resolve().parents[1] / "services/node_fable/runner.py").read_text()
+    assert "`model_unavailable`" in skill and 'outcome = "model_unavailable"' in source

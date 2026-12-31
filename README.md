@@ -114,7 +114,7 @@ explicit `[]` is the operator's deliberate choice of none.
 | `accounts_command` | `NODE_FABLE_ACCOUNTS_COMMAND` | none | JSON argv list of the command that prints the accounts snapshot |
 | `accounts_timeout_s` | `NODE_FABLE_ACCOUNTS_TIMEOUT_S` | `60` | Time limit of the accounts command |
 | `models` | `NODE_FABLE_MODELS` | none | JSON list of the model ids a consult may name, in fallback order: a model's versions newest first, then the next less capable model's versions. A declined prompt moves down this list |
-| `default_model` | `NODE_FABLE_DEFAULT_MODEL` | first listed model | Model used when the caller names none; it launches through the switcher, the others launch directly |
+| `default_model` | `NODE_FABLE_DEFAULT_MODEL` | first listed model | Names a model family, by any of its versions or with no version. The model used when the caller names none is the newest version of that family in `models`, by number; it launches through the switcher, the others launch directly |
 | `primary_model_prefix` | `NODE_FABLE_PRIMARY_MODEL_PREFIX` | the default model | A reply from a model whose id starts with this carries no fallback banner |
 | `pinned_accounts` | `NODE_FABLE_PINNED_ACCOUNTS` | none | JSON object, model id to account address. A model named here always runs on that account: through the switcher, or directly when that account is the active login. It skips the selector, never fails over, and carries no fallback banner when it answers. Each model must be in `models` |
 | `command` | `NODE_FABLE_COMMAND` | none | JSON argv prefix that runs the consultation command directly |
@@ -144,7 +144,7 @@ explicit `[]` is the operator's deliberate choice of none.
 | `child_env_set` | `NODE_FABLE_CHILD_ENV_SET` | none | JSON object of fixed variables set for a launched child |
 | `secret_patterns_path` | `NODE_FABLE_SECRET_PATTERNS_PATH` | built-in list | JSON file, or `.py` file defining `SECRET_PATTERNS`, that replaces the built-in secret patterns |
 | `extra_internal_tlds` | `NODE_FABLE_EXTRA_INTERNAL_TLDS` | none | Comma-separated extra top-level domains the optional hostname aliasing treats as internal |
-| `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per launch, passed through `{budget_usd}`. A declined call that moves down the `models` list is a new launch on each model |
+| `max_budget_usd` | `NODE_FABLE_MAX_BUDGET_USD` | `50.00` | Spend cap per launch, passed through `{budget_usd}`. A declined call that moves down the `models` list is a new launch on each model. That never stops an agent from calling |
 | `timeout_s` | `NODE_FABLE_TIMEOUT_S` | `3600` | Subprocess timeout; on expiry the whole process group is killed (a `plan` at high effort died at an earlier 900s default with all work lost) |
 | `cooldown_s` | `NODE_FABLE_COOLDOWN_S` | `3600` | How long a rate-limited account is held out of the selector |
 | `log_level` | `NODE_FABLE_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO` or `WARNING`; read at start |
@@ -205,6 +205,7 @@ Version 2.5.1 says in the `fable_consult` text that such a call spends again on 
 Version 2.5.2 passes over a model the account cannot use, where 2.5.0 and 2.5.1 stopped the walk there. To upgrade, restart the server.
 
 Version 2.5.3 no longer takes a 400 or 403 that only mentions the model, such as a prompt too long for it, as a model the account cannot use. To upgrade, restart the server.
+Version 2.5.4 says the spend of that walk never stops an agent, and reads `default_model` as a family: the default is the newest version of it in `models`. A setting that names an older version now gives the newer one. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.

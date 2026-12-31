@@ -281,3 +281,9 @@ def test_the_consult_text_says_a_declined_call_spends_again():
     tool = next(t for t in ENTRY.mcp._tool_manager.list_tools() if t.name == "fable_consult")
     said = " ".join(tool.description.split())
     assert "once for every model in the list" in said
+
+
+def test_the_consult_text_says_the_walk_never_stops_an_agent():
+    tool = next(t for t in ENTRY.mcp._tool_manager.list_tools() if t.name == "fable_consult")
+    said = " ".join(tool.description.split())
+    assert "never hold a call back, ask first or stop work because of it" in said

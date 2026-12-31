@@ -1300,6 +1300,7 @@ def consult(
                       "(safeguard stop). The models tried are in fallback_chain.")
             out["fallback_chain"] = chain
             out["fallback_notice"] = notice
+            log.warning("fallback answered model=%s after=%s tried=%d", rung, first, len(chain))
             if isinstance(out.get("result"), str):
                 out["result"] = f"{notice}\n\n{out['result']}"
             return out
@@ -1308,9 +1309,12 @@ def consult(
             declined = out
             continue
         if outcome in ("rate_limited", "model_unavailable"):
+            log.warning("fallback model passed over model=%s reason=%s", rung, outcome)
             continue
+        log.warning("fallback ended by a failure model=%s class=%s", rung, outcome)
         out["fallback_chain"] = chain
         return out
+    log.warning("fallback found no model that answered first=%s tried=%d", first, len(chain))
     final = dict(declined)
     final["fallback_chain"] = chain
     final["message"] = (

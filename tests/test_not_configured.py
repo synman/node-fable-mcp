@@ -270,3 +270,16 @@ def test_an_accounts_command_that_cannot_start_is_a_structured_error(fake_cli, t
     with pytest.raises(FableError) as ei:
         account_snapshot.accounts_snapshot()
     assert ei.value.error_class == "missing_dependency"
+
+
+@pytest.mark.parametrize("named", ["fam-5-1", "fam-5", "fam", "fam-5-10"])
+def test_the_default_model_is_the_newest_listed_version_of_its_family(fake_cli, monkeypatch, named):
+    monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["other-9-9", "fam-5-2", "fam-5-10", "fam-5-1", "fam-5", "fam-4-8"]))
+    monkeypatch.setenv("NODE_FABLE_DEFAULT_MODEL", named)
+    assert config.default_model() == "fam-5-10"  # 10 is newer than 2: numbers, not text or list order
+
+
+def test_a_default_model_of_an_unlisted_family_is_returned_as_written(fake_cli, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_MODELS", json.dumps(["fam-5-2"]))
+    monkeypatch.setenv("NODE_FABLE_DEFAULT_MODEL", "gone-1")
+    assert config.default_model() == "gone-1"
