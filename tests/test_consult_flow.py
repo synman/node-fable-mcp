@@ -1037,3 +1037,15 @@ def test_the_model_asked_for_being_unavailable_is_an_error_and_starts_no_walk(en
     out = runner.consult(role="plan", brief="x")
     assert out["failure_class"] == "subprocess_error" and out["model_unavailable"] is True
     assert len(spawn.calls) == 1 and "fallback_chain" not in out
+
+
+@pytest.mark.parametrize("text", [
+    "API Error: 400 prompt is too long for this model",
+    "API Error: 400 max_tokens exceeds the limit for this model",
+    "API Error: 400 This request appears to violate our Usage Policy. Try a different model.",
+])
+def test_an_error_that_only_mentions_the_model_still_ends_the_walk(env, monkeypatch, text):
+    spawn = SpawnRecorder([_declined(), _unavailable(400, text)])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["model_unavailable"] is False and len(spawn.calls) == 2

@@ -750,7 +750,14 @@ def _looks_refused(result_text: str | None) -> bool:
     return bool(_REFUSAL_OPENER_RE.search(text))
 
 
-_MODEL_WORD_RE = re.compile(r"\bmodel\b", re.IGNORECASE)
+# The word "model" alone is not enough: a prompt too long "for this model", or a
+# policy message that suggests another model, is about the request.
+_MODEL_UNAVAILABLE_RE = re.compile(
+    r"\b(?:invalid|unknown|unsupported) model\b"
+    r"|\bmodel\b.{0,80}?\b(?:not (?:found|supported|available|allowed)|(?:does|may) not exist)\b"
+    r"|\b(?:access to|(?:allowed|permitted) to use) (?:the |this )?(?:selected )?model\b",
+    re.IGNORECASE,
+)
 
 
 def _model_unavailable(data: dict) -> bool:
@@ -758,12 +765,13 @@ def _model_unavailable(data: dict) -> bool:
     the prompt or the account being at fault. Measured 2026-12-31 against a fake model
     service: a 404 comes back as an error result with ``api_error_status`` 404 and the
     command's own "issue with the selected model" text, at no cost; a 400 or a 403
-    carries the service's message, which is read for the word "model". The fallback
+    carries the service's message, which is read for words that say the model cannot
+    be used. The fallback
     ladder passes such a rung over. Nothing else reads this."""
     status = data.get("api_error_status")
     if status == 404:
         return True
-    return status in (400, 403) and bool(_MODEL_WORD_RE.search(str(data.get("result") or "")))
+    return status in (400, 403) and bool(_MODEL_UNAVAILABLE_RE.search(str(data.get("result") or "")))
 
 
 def _rate_limited_payload(blob: str, account: str) -> dict:

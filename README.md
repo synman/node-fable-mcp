@@ -204,6 +204,8 @@ Version 2.5.0 adds the `pinned_accounts` setting. It also moves a declined promp
 Version 2.5.1 says in the `fable_consult` text that such a call spends again on each model. To upgrade, restart the server.
 Version 2.5.2 passes over a model the account cannot use, where 2.5.0 and 2.5.1 stopped the walk there. To upgrade, restart the server.
 
+Version 2.5.3 no longer takes a 400 or 403 that only mentions the model, such as a prompt too long for it, as a model the account cannot use. To upgrade, restart the server.
+
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
 
