@@ -53,6 +53,8 @@ The command names and flags below are examples. Replace them with the ones your 
   "switcher_command": "[\"account-switcher\", \"run\", \"{account}\", \"--\"]",
   "command_args": "[\"-p\", \"--model\", \"{model}\", \"--effort\", \"{effort}\", \"--mcp-config\", \"{mcp_config}\", \"--settings\", \"{settings}\", \"--max-budget-usd\", \"{budget_usd}\"]",
   "allowed_tools_args": "[\"--allowed-tools\", \"{tools}\"]",
+  "builtin_tools_args": "[\"--tools\", \"{tools}\"]",
+  "builtin_tools": "[\"Read\", \"Grep\", \"Glob\"]",
   "disallowed_tools_args": "[\"--disallowed-tools\", \"{tools}\"]",
   "add_dir_args": "[\"--add-dir\", \"{dir}\"]",
   "system_prompt_args": "[\"--system-prompt-file\", \"{file}\"]",
@@ -75,6 +77,7 @@ Check these before you spend money:
 - Keep `{budget_usd}` in `command_args`. Without it there is no spend cap (proof: `services/node_fable/runner.py` `_command_argv`).
 - Keep `{settings}` and `{mcp_config}` in `command_args`. Without them the generated deny list and server grant never reach your command (same proof).
 - Try each `git_write_deny_tools` pattern on your command. One that matches nothing fails in silence. On the command measured 2026-12-26, a pattern with a `*` in the middle and `:*` at the end stopped nothing, so an option before the verb, as in `git -C <dir> commit`, needs both `git * commit` and `git * commit *`. The same holds inside a shell call. On the command measured 2026-12-31, `sh -c *git commit*` did not stop `sh -c "git -C <dir> commit"`. `*sh -*c *git *commit*` did, and it also stopped `bash -c`, `bash -lc` and `zsh -c`. A read whose last word is the verb, as in `git log --grep commit`, is stopped too.
+- Set `builtin_tools` and `builtin_tools_args`. `allowed_tools` only says what runs without asking. Without this pair an unarmed run is offered every tool of your command, and on the command measured 2026-12-31 it could make a worktree, schedule a prompt and message another session. File edits were refused (proof: `services/node_fable/runner.py` `builtin_tools`). Name the shell too if reads need it, and your command's tool finder if it has one.
 - Make `settings_template` stop your command from changing models after a safeguard stop. Look for its switch in its own settings reference. Without it the `models` order is skipped (proof: `services/node_fable/runner.py` `_command_switched_models`).
 - Make `settings_template` switch your command's hooks off, if it has them (proof: `services/node_fable/mcp_grant.py` `settings_json`).
 - If your command loads the user's own rules, skills or settings by itself, put its option that turns those sources off in `command_args`. The direct launch path runs with the real home directory, so without that option every consultation carries them and pays for them, and the user's own allow rules join the grant. Pick an option that keeps the stored login working.

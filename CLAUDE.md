@@ -70,6 +70,9 @@ returns the newest version of it in `models`, compared as numbers (operator orde
 - **`adversarial_review` may resume its own prior session.**
   `review_diff` may not, and keeps the unconditional self-review rejection.
 - A shared prompt fragment describing that granted read-only surface.
+- **The allow list hides nothing.** `allowed_tools` says what runs without asking. Only
+  `builtin_tools` takes the command's own tools out of the run (`runner.builtin_tools`,
+  measured 2026-12-31). A new built-in tool stays out until it is named there.
 - **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
   words and thinking requests, once, before the first launch, and lists each edit in the
   reply. Never add a list of sensitive words to soften, an invented purpose, or a

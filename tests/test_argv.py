@@ -141,6 +141,26 @@ def test_unarmed_toolset():
     assert not any(a.startswith("Bash(") for a in allowed)
 
 
+def _offered(argv):
+    i = argv.index("--tools")
+    return argv[i + 1:next(j for j in range(i + 1, len(argv)) if argv[j].startswith("--"))]
+
+
+def test_only_the_named_builtin_tools_are_offered(monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_BUILTIN_TOOLS", json.dumps(["Read", "Bash"]))
+    monkeypatch.setenv("NODE_FABLE_BUILTIN_TOOLS_ARGS", json.dumps(["--tools", "{tools}"]))
+    assert _offered(_argv(confirmed=False)) == ["Read", "Bash"]
+    assert _offered(_argv(confirmed=True)) == ["Read", "Bash", "Edit", "Write", "NotebookEdit"]
+
+
+def test_a_builtin_list_with_no_way_to_pass_it_refuses(monkeypatch):
+    """Dropped in silence, the run would be offered every tool the setting meant to hide."""
+    monkeypatch.setenv("NODE_FABLE_BUILTIN_TOOLS", json.dumps(["Read"]))
+    with pytest.raises(FableError) as caught:
+        _argv(confirmed=False)
+    assert caught.value.error_class == "not_configured" and "builtin_tools_args" in str(caught.value)
+
+
 def test_armed_toolset_adds_write_tools():
     argv = _argv(confirmed=True)
     for tool in ("Edit", "Write", "NotebookEdit", "Bash"):

@@ -70,15 +70,18 @@ def _guard_fragment(confirmed: bool) -> str:
             "on the granted directories."
             + (" Git commit and git push remain denied regardless." if deny else "")
         )
-    read = "/".join(config.string_list("allowed_tools")) or "the read tools"
+    read = "/".join(config.string_list("builtin_tools") or config.string_list("allowed_tools")) or "the read tools"
     return (
         f"Tool access state: UNARMED (read-only). You have {read} and "
         "the granted read-only external tools in your tool list. For git "
         f"reads use the granted git tools ({config.git_read_tool_prefix()}git_status, "
         "git_log, git_diff, git_show, and their siblings) when present; there "
-        "is no shell git path, and a shell command chained with && or ;, a "
-        "heredoc, a cd, or a python one-liner is refused without a prompt. Do "
-        "not attempt writes; describe the changes you would make instead."
+        "is no shell git path to a granted repository. If you have a shell, it runs plain reads: ls, cat, head, sed -n, "
+        "wc, find, grep, xargs wc and plain sort, alone or joined with a pipe, "
+        "&& or ;. One part it does not know to be safe refuses the whole "
+        "command, with no prompt: sort -k, awk, python, a loop with a variable, "
+        "a heredoc, git on another directory, or any write. Do not attempt "
+        "writes; describe the changes you would make instead."
     )
 
 
@@ -99,7 +102,7 @@ _RIGHT_SIZING_FRAGMENT = (
 _TOOL_USE_FRAGMENT = (
     "Tool-use note: any tool named mcp__<server>__<name> in your tool list "
     "is a granted external tool, and it is read-only. Every write-capable "
-    "tool, and every tool with no declared read-only status, has been "
+    "external tool, and every one with no declared read-only status, has been "
     "removed from your tool list entirely, not merely blocked. Prefer a "
     "granted read tool over reconstructing the same read with a shell "
     "command when it already covers what you need. A granted tool never "

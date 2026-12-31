@@ -96,7 +96,7 @@ In a launch template (a JSON argv list) an element may contain `{name}` tokens t
 the launch fills in; an element that is exactly a list token (`{tools}`) becomes
 one element per value. Tokens by setting: `switcher_command` takes `{account}`;
 `command_args` takes `{model}`, `{effort}`, `{mcp_config}`, `{settings}`,
-`{budget_usd}`; `allowed_tools_args` and `disallowed_tools_args` take `{tools}`;
+`{budget_usd}`; `allowed_tools_args`, `builtin_tools_args` and `disallowed_tools_args` take `{tools}`;
 `add_dir_args` takes `{dir}`; `system_prompt_args` takes `{file}`; `resume_args` and
 `new_session_args` take `{session_id}`. A token the launch does not supply is an
 error, never an empty string. The two payload templates are JSON objects:
@@ -121,12 +121,14 @@ explicit `[]` is the operator's deliberate choice of none.
 | `switcher_command` | `NODE_FABLE_SWITCHER_COMMAND` | none | JSON argv template that runs it under a selected account |
 | `command_args` | `NODE_FABLE_COMMAND_ARGS` | none | Argument template of every launch |
 | `allowed_tools_args` | `NODE_FABLE_ALLOWED_TOOLS_ARGS` | none | Argument group that passes the allowed tool names |
+| `builtin_tools_args` | `NODE_FABLE_BUILTIN_TOOLS_ARGS` | none (required when `builtin_tools` is set) | Argument group that names the only built-in tools the command may offer |
 | `disallowed_tools_args` | `NODE_FABLE_DISALLOWED_TOOLS_ARGS` | none | Argument group that passes the denied tool names |
 | `add_dir_args` | `NODE_FABLE_ADD_DIR_ARGS` | none | Argument group that grants one directory (once per granted directory) |
 | `system_prompt_args` | `NODE_FABLE_SYSTEM_PROMPT_ARGS` | none | Argument group that passes the system-prompt file path |
 | `resume_args` | `NODE_FABLE_RESUME_ARGS` | none | Argument group that resumes a session |
 | `new_session_args` | `NODE_FABLE_NEW_SESSION_ARGS` | none | Argument group that assigns a new session id |
 | `allowed_tools` | `NODE_FABLE_ALLOWED_TOOLS` | none (no tool) | JSON list of the tool names an unarmed call may use |
+| `builtin_tools` | `NODE_FABLE_BUILTIN_TOOLS` | none (the command offers all of its own) | JSON list of the command's own tools an unarmed run may see. An armed run sees `armed_tools` too. Set it: `allowed_tools` alone hides nothing |
 | `git_read_tool_prefix` | `NODE_FABLE_GIT_READ_TOOL_PREFIX` | none | Text placed before `git_status` in the unarmed role prompt, so it names the granted git read tool by qualified name |
 | `armed_tools` | `NODE_FABLE_ARMED_TOOLS` | none | JSON list of the tool names `confirmed=True` adds |
 | `git_write_deny_tools` | `NODE_FABLE_GIT_WRITE_DENY_TOOLS` | none (required unless the caller overrides) | JSON list of tool patterns that deny git commit and push on every launch |
@@ -209,6 +211,7 @@ Version 2.5.4 says the spend of that walk never stops an agent, and reads `defau
 
 Version 2.5.5 no longer reads the release date in an id such as `name-4-20250514` as a version number. To upgrade, restart the server.
 Version 2.5.6 reads a safeguard stop from `stop_reason`. Before it, a real stop came back as `subprocess_error`, so the walk ended and nothing was recorded. It also says when to use Mythos, and cleans the brief before it is sent: see `clean_brief`. To upgrade, make `settings_template` stop your command from changing models by itself, then restart the server.
+Version 2.5.7 can limit the command's own tools. Before it, an unarmed run was offered all of them: file edits were refused, but it could make a worktree, schedule a prompt or message another session. The role text now says which shell reads run, and a reviewer gives the full list when the brief asks for one. To upgrade, set `builtin_tools` and `builtin_tools_args`, then restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.

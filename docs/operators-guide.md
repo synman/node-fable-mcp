@@ -80,7 +80,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.5.6 build=<commit id>
+started version=2.5.7 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

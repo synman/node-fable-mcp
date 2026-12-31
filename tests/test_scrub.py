@@ -268,6 +268,18 @@ def test_tool_use_fragment_actually_routes_through_scrub_chokepoint(monkeypatch)
     assert "neutral one neutral two" in text.lower()
 
 
+def test_the_unarmed_text_names_the_tools_the_run_is_offered(monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_BUILTIN_TOOLS", '["Read", "Bash"]')
+    text = prompts.build_prompt("plan", confirmed=False, material=None, scope=None, target_repo=None)
+    assert "You have Read/Bash and" in text and "sort -k" in text
+    assert "write-capable external tool" in text, "it may not claim the command's own tools are gone"
+
+
+def test_a_reviewer_gives_the_full_list_when_the_brief_asks_for_it():
+    text = prompts.build_prompt("adversarial_review", confirmed=False, material=None, scope=None, target_repo=None)
+    assert "when\n  it asks for a full list, give the full list" in text and "small number" not in text
+
+
 def test_tool_use_fragment_measured_token_ceiling():
     """Requirement 4: an EXPLICIT, MEASURED ceiling — never assumed. The
     committed fragment is 480 chars / 80 words (measured via len()/split()

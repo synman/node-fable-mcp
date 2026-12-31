@@ -6,6 +6,7 @@ settings, never from literals in this file:
   <switcher_command with {account}>  or  <command>     # the launch prefix
   + command_args        (base flags: model, effort, mcp config, settings, budget)
   + allowed_tools_args  (the guard-state tool set plus one entry per granted server)
+  + builtin_tools_args  (the command's own tools it may offer; omitted when builtin_tools is unset)
   + disallowed_tools_args  (the git-write deny; omitted when git_write_override)
   + add_dir_args        (one group per granted directory)
   + system_prompt_args  (the role system prompt is a scratch FILE; only its path travels)
@@ -348,6 +349,21 @@ def allowed_tools(
     return base + server_allows
 
 
+def builtin_tools(confirmed: bool) -> list[str]:
+    """The command's OWN tools a launch may offer at all: the ``builtin_tools`` setting,
+    plus ``armed_tools`` when armed. Empty when the setting is unset, and the launch then
+    says nothing about them.
+
+    The allow list does not do this job: it only says what runs without asking. Measured
+    2026-12-31 against a fake model service, an unarmed launch with no such list was still
+    offered every built-in tool. File edits were refused, but making a worktree and a branch,
+    scheduling a prompt and messaging another live session all went through."""
+    offered = _setting_list("builtin_tools")
+    if offered and confirmed:
+        offered = offered + [t for t in _setting_list("armed_tools") if t not in offered]
+    return offered
+
+
 _TOKEN = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -487,6 +503,9 @@ def _command_argv(
     )
     if tools:
         argv += _group("allowed_tools_args", "the group that passes the allowed tool names.", {}, {"tools": tools})
+    offered = builtin_tools(confirmed)
+    if offered:
+        argv += _group("builtin_tools_args", "the group that limits the command's own tools.", {}, {"tools": offered})
     if not git_write_override:
         deny = config.git_write_deny_tools()
         if deny:
