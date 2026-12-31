@@ -26,10 +26,11 @@ How to run node-fable-mcp day to day. To set it up, see the [install guide](inst
 
 ## Before a consultation
 
-1. Call `fable_headroom`. Read `selector_would_pick`. `null` means no account is eligible for a default-model call (proof: `services/node-fable-mcp.py` `fable_headroom`).
-2. Leave `confirmed` false unless the person responsible has approved file changes. `true` lets the consultation change the granted directories at once (proof: `services/node_fable/runner.py` `allowed_tools`).
-3. Grant no path that holds credentials. What the model reads stays in a plaintext transcript (proof: `services/node-fable-mcp.py` `fable_consult`).
-4. Do not treat a directory grant as a sandbox. The model's read tool can reach files outside the grant (proof: `services/node_fable/runner.py`, the module docstring).
+1. Write the brief from the skill's template and call once with `dry_run=True`. It launches nothing and reads no account (proof: `services/node_fable/runner.py` `_dry_run`).
+2. Call `fable_headroom`. Read `selector_would_pick`. `null` means no account is eligible for a default-model call (proof: `services/node-fable-mcp.py` `fable_headroom`).
+3. Leave `confirmed` false unless the person responsible has approved file changes. `true` lets the consultation change the granted directories at once (proof: `services/node_fable/runner.py` `allowed_tools`).
+4. Grant no path that holds credentials. What the model reads stays in a plaintext transcript (proof: `services/node-fable-mcp.py` `fable_consult`).
+5. Do not treat a directory grant as a sandbox. The model's read tool can reach files outside the grant (proof: `services/node_fable/runner.py`, the module docstring).
 
 The call's arguments are in the [README reference](../README.md#fable_consult-reference). How to read the reply and how to resume are in the [fable-consultations skill](../services/skills/fable-consultations/SKILL.md).
 
@@ -80,7 +81,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.5.7 build=<commit id>
+started version=2.6.0 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

@@ -212,6 +212,7 @@ Version 2.5.4 says the spend of that walk never stops an agent, and reads `defau
 Version 2.5.5 no longer reads the release date in an id such as `name-4-20250514` as a version number. To upgrade, restart the server.
 Version 2.5.6 reads a safeguard stop from `stop_reason`. Before it, a real stop came back as `subprocess_error`, so the walk ended and nothing was recorded. It also says when to use Mythos, and cleans the brief before it is sent: see `clean_brief`. To upgrade, make `settings_template` stop your command from changing models by itself, then restart the server.
 Version 2.5.7 can limit the command's own tools. Before it, an unarmed run was offered all of them: file edits were refused, but it could make a worktree, schedule a prompt or message another session. The role text now says which shell reads run, and a reviewer gives the full list when the brief asks for one. To upgrade, set `builtin_tools` and `builtin_tools_args`, then restart the server.
+Version 2.6.0 helps a caller frame the request: the tool text asks for the parts of a sound brief, the skill holds a template, and `dry_run=True` shows the role text, the brief and what it lacks at no cost. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
@@ -479,6 +480,8 @@ Args:
         Operator-authorized use only (see WRITE GUARD).
     alias_internal_names: When True, applies simple hostname/IP aliasing
         to the brief before sending. Default False.
+    dry_run: True gives back role_text, brief_sent and brief_notes and stops
+        there: no launch, no account read, no spend. Default False.
     clean_brief: Default True. Two edits, made once before the first launch
         and never after a stop: a house word from jargon_map becomes its
         plain replacement, and a request to print the model's own thinking
@@ -536,6 +539,7 @@ node-fable-mcp/
 │       ├── source_files.py      # a server's source files and their digest
 │       ├── mcp_grant.py         # builds the per-launch read-only MCP grant
 │       ├── errors.py            # FableError structured errors
+│       ├── brief_frame.py       # what a brief lacks, from checkable facts
 │       ├── brief_cleaner.py     # plain words in the brief, each edit listed
 │       ├── answer_size.py       # cuts an answer too large to send, and says what was cut
 │       ├── logs.py              # the one logging setup

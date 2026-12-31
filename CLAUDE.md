@@ -73,6 +73,9 @@ returns the newest version of it in `models`, compared as numbers (operator orde
 - **The allow list hides nothing.** `allowed_tools` says what runs without asking. Only
   `builtin_tools` takes the command's own tools out of the run (`runner.builtin_tools`,
   measured 2026-12-31). A new built-in tool stays out until it is named there.
+- **Framing lives in the text a caller reads first**: the instructions, the argument
+  descriptions, the skill's template and the free `dry_run` (operator order 2026-12-31).
+  `brief_frame.py` names only faults the server can check. It never refuses, never judges style.
 - **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
   words and thinking requests, once, before the first launch, and lists each edit in the
   reply. Never add a list of sensitive words to soften, an invented purpose, or a

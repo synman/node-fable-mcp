@@ -129,7 +129,7 @@ import threading
 import time
 import uuid
 
-from node_fable import account_snapshot, accounts, brief_cleaner, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
+from node_fable import account_snapshot, accounts, brief_cleaner, brief_frame, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
 from node_fable.errors import FableError
 
 log = logging.getLogger(__name__)
@@ -1299,12 +1299,39 @@ def _record_safeguard_stop(payload: dict, *, role, brief, material, confirmed, s
         log.error("safeguard stop not recorded type=%s", type(exc).__name__)
 
 
-def consult(*, brief: str, clean_brief: bool = True, **call) -> dict:
+def _dry_run(*, role: str, brief: str, material=None, confirmed=False, session_id=None, model=None,
+             effort=None, scope=None, target_repo=None, git_write_override=False,
+             alias_internal_names=False) -> dict:
+    """What a call would send, after every check that needs no account. Nothing launches,
+    no account is read and no session is recorded, so it spends nothing."""
+    if role not in prompts.ROLES:
+        raise FableError("invalid_role", f"unknown role '{role}' — valid roles: {', '.join(prompts.ROLES)}")
+    if not isinstance(brief, str) or not brief.strip():
+        raise FableError("invalid_brief", EMPTY_BRIEF)
+    resolved = validate_model(model)
+    add_dir_roots(material, target_repo, role)
+    sent = scrub.alias_internal_names(brief) if alias_internal_names else brief
+    system_prompt = prompts.build_prompt(role, confirmed=confirmed, material=material, scope=scope,
+                                         target_repo=target_repo)
+    scrub.scan_or_refuse(system_prompt + "\n\n" + sent)
+    log.info("dry run role=%s model=%s chars=%d", role, resolved, len(sent))
+    return {"status": "ok", "dry_run": True, "role": role, "model": resolved,
+            "effort": validate_effort(role, effort), "armed": bool(confirmed), "resume": bool(session_id),
+            "role_text": system_prompt, "brief_sent": sent}
+
+
+EMPTY_BRIEF = (
+    "brief must be a non-empty string. State the order in its giver's own words, what the answer must "
+    "hold, what the work is judged by, what to read and in what order, and the bounds."
+)
+
+
+def consult(*, brief: str, clean_brief: bool = True, dry_run: bool = False, **call) -> dict:
     """One consultation (``_consult_ladder``), sent with the brief ``brief_cleaner`` made.
 
     The brief is cleaned once, before the first launch, and every model gets the same text.
     Nothing is reworded after a stop. The reply lists each edit (``brief_changes``) and any
-    advice (``brief_notes``). The brief is scanned for secrets as the caller wrote it too, so
+    advice (``brief_notes``). ``dry_run`` gives back what would be sent and stops there. The brief is scanned for secrets as the caller wrote it too, so
     an edit cannot break up a secret's shape.
     """
     changes, notes = [], []
@@ -1313,7 +1340,9 @@ def consult(*, brief: str, clean_brief: bool = True, **call) -> dict:
         if changes:
             scrub.scan_or_refuse(brief)
             brief = cleaned
-    out = _consult_ladder(brief=brief, brief_changes=changes, **call)
+    if isinstance(brief, str):
+        notes = brief_frame.notes(brief, call.get("role"), call.get("material"), call.get("target_repo")) + notes
+    out = _dry_run(brief=brief, **call) if dry_run else _consult_ladder(brief=brief, brief_changes=changes, **call)
     out["brief_changes"] = changes
     out["brief_notes"] = notes
     return out
@@ -1445,7 +1474,7 @@ def _consult_one(
             f"unknown role '{role}' — valid roles: {', '.join(prompts.ROLES)}",
         )
     if not isinstance(brief, str) or not brief.strip():
-        raise FableError("invalid_brief", "brief must be a non-empty string")
+        raise FableError("invalid_brief", EMPTY_BRIEF)
     resolved_model = validate_model(model)
     # The caller's model choice, not session_id, decides the launch
     # mechanism for THIS call — a resumed session pinned to an account that

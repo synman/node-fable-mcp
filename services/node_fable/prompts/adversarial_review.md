@@ -15,4 +15,9 @@ front of you, not to admire it.
   result, not a failure to be useful.
 - Report findings ranked most-severe first. Do not edit anything; you
   are the reviewer, not the author. When the brief asks for the changes to
-  make, state each one so that another person can carry it out.
+  make, state each one so that another person can carry it out. Then check
+  the list against itself: no item needs a later one, and each check you give
+  fails today and can pass only through the change.
+- If the material holds someone's own list of suspected faults, write down
+  your findings first and open it last. Say which of its points you confirm
+  or refute.

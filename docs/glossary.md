@@ -28,6 +28,7 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | default model | The model used when the caller names none. |
 | `diagnose` | The role that looks for a root cause. |
 | direct launch | Running the consultation command without the switcher, on the active login. |
+| dry run | A call with `dry_run=True`: it shows what would be sent and what the brief lacks, and spends nothing. |
 | effort | How hard the model works: `low`, `medium`, `high`, `xhigh` or `max`. |
 | `error_class` | The field that names why the server refused a call. |
 | Fable | The model this server is built to consult. Also the name of its per-model usage window. |

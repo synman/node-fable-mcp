@@ -23,6 +23,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 
 | The work | `model` |
 |---|---|
+| Anything, and the operator named a model, as in "your mythos advisor" | The newest id of that name |
 | A review, plan, diagnosis or build on ordinary code or text | Omit it. The default is the newest Fable |
 | Defensive security on systems you may test: finding, reproducing or fixing flaws, hardening, auth review, detection rules | The newest Mythos id in `pinned_models` |
 | Life-sciences research that the account's organization is verified for | The newest Mythos id in `pinned_models` |
@@ -48,17 +49,54 @@ call. `fable_headroom` starts nothing and spends nothing.
 
 ## Writing the brief
 
-1. Give one bounded task, the files to read in `material`, and what a finished answer holds.
-   The consultation cannot see your conversation and cannot ask you a question.
-2. For security work, state the true facts: whose system it is, who approved the test, and the
+The consultation has the brief, the granted paths and the role text, and nothing else. It cannot
+see your conversation and cannot ask. Copy this template and fill every line. Write "none" where
+there is nothing, so a gap is a choice and not a slip.
+
+```
+THE ORDER, in the words of the person who gave it:
+"<copied, not retold, spelling and all>"
+THE ANSWER must hold:
+A. <a verdict or summary, with its length>
+B. <each further part, and the fields of each item: evidence with file and line, the exact
+   change, a check that fails today, what it needs, what it depends on>
+C. What was not opened or could not be judged.
+JUDGED BY: <the file or quotes that hold the requirements. Newest wins. Which ones do not bind>
+WHAT IT IS: <two to four sentences: what the work does, for whom, what it must stay apart from>
+READ, in this order:
+1. <path>: <what it is>
+Too large to read whole: <paths, and what to search for>
+Not here: <what a reader will miss, such as the live machine or a script that made a number>
+BOUNDS from the person who gave the order: <quoted>
+BOUNDS from me: <what is closed, must not change, or needs a separate yes, and the cost limit>
+BEFORE YOU ANSWER: check your list against itself. No item needs a later one. Each check fails
+today and only the change can make it pass.
+```
+
+1. **Copy the order.** Your retelling is where a request bends. If the order has several parts,
+   check that THE ANSWER has a place for each.
+2. **Keep the giver's rules apart from yours.** A reader treats every line as the order. Your own
+   reading of a rule, such as "this counts as unmet", goes under BOUNDS from me.
+3. **Keep your suspicions out.** Do not list weak points, and do not ask about them: "is any typed
+   number unchecked?" is a hint. A file marked "read last" is found early too, and a granted folder
+   shows all it holds, so do not grant the folder that keeps your list. Compare your own
+   list with the answer after it comes back. What it missed is then a real finding.
+4. **Ask for all of it, or say how much.** "All required changes" and "the three worst" give
+   different answers. Say which.
+5. **For security work**, state the true facts: whose system it is, who approved the test, and the
    defensive goal. Never invent an approval.
-3. Ask for findings with a file, a line, evidence and a severity. Ask what was not checked.
-4. Ask for reasons or evidence, never for its thinking word for word, nor for a `reasoning`
-   field or a `<thinking>` section. That request is a safeguard stop of its own.
-5. Leave `effort` at the role's default. Use `xhigh` for the hardest work only. A `low` answer
+6. **Ask for evidence, never for its thinking** word for word, nor for a `reasoning` field or a
+   `<thinking>` section. That request is a safeguard stop of its own.
+7. **Leave out what the task does not need**: pasted logs, transcripts, rules text. All of it is judged.
+8. Leave `effort` at the role's default. Use `xhigh` for the hardest work only. A `low` answer
    looks the same and is shallower.
-6. Leave out what the task does not need: pasted logs, transcripts, rules text. All of it is judged.
-7. Check the answer against the files yourself before you act on it.
+
+Then call once with `dry_run=True`. It is free. Read `role_text`: it sits above your brief, so change
+the role if the two pull apart. Read `brief_notes` and fix what they name. Then send the same call
+without `dry_run`.
+
+When the answer is back, open a sample of its cited lines yourself, check that each part you asked for
+is there, and check the order of its items before anyone builds from it.
 
 The server then cleans the brief once. House words become plain ones, and a plain request for the
 model's thinking becomes one for its conclusion and evidence. Code, quotes, paths and names stay

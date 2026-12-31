@@ -42,14 +42,15 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.5.7"
+__version__ = "2.6.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
-node-fable-mcp runs one-shot headless consultations with the Fable model through a configured command and account switcher. Search for it when you need Fable-grade reasoning on a bounded artifact: an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation. It is not for interactive back-and-forth.
-Models: omit `model` for the newest Fable. Where `fable_headroom` lists a Mythos id under `pinned_models`, name it for security or life-sciences work that its account is verified for. On other work it is the same model as Fable.
+node-fable-mcp runs one-shot headless consultations with the Fable model through a configured command and account switcher. Search for it when you need Fable-grade reasoning on a bounded artifact: an adversarial review, a diff review, a plan, a root-cause diagnosis or a scoped implementation. Not for back-and-forth.
+The brief decides what a consultation is worth. Before you write one, load the skill below and use its template: the order in its giver's own words, the answer's parts, the yardstick, the reading order, the bounds, none of your suspicions. Then call once with `dry_run=True`, which is free.
+Models: omit `model` for the newest Fable. Where `fable_headroom` lists a Mythos id under `pinned_models`, name it for security or life-sciences work that its account is verified for.
 Tools: `fable_consult` runs one role-framed consultation (adversarial_review, review_diff, plan, diagnose, implement). Unarmed, the default, it only reads: the configured read-only tools and the granted read-only MCP tools, with no edits. The configured git-write deny list applies in both states. `fable_headroom` is the eligibility check: it spends nothing, starts no consultation, and may refresh stale usage through the configured accounts command. Call it first when unsure any account has capacity.
-Briefs travel on stdin, never argv. A secret found in a brief refuses the call outright.
+A secret found in a brief refuses the call outright.
 """
 
 SKILLS_DIR = SERVICES_DIR / "skills"
@@ -204,18 +205,25 @@ async def _keep_reporting(ctx: Context) -> None:
 @_logged
 async def fable_consult(
     role: Annotated[str, Field(description=(
-        "One of adversarial_review, review_diff, plan, diagnose, implement. Sets the "
-        "system prompt and the effort default; no role is structurally barred from "
-        "confirmed=True."
+        "adversarial_review: find what is wrong with a work, or list the changes it needs. "
+        "review_diff: judge one set of changes. plan: how to build something. diagnose: the "
+        "cause of a fault. implement: a scoped change. Sets the role text, which sits above "
+        "the brief, and the effort default. Read the role text free with dry_run."
     ))],
     brief: Annotated[str, Field(description=(
-        "The task text, delivered to the subprocess on stdin (never argv). Refused "
-        "outright on secret-pattern hits. Its prose is cleaned first (see clean_brief); "
-        "code, quotes, paths and names are not touched."
+        "All the consultation knows: it cannot see your conversation or ask you anything. "
+        "State (1) the order, copied in its giver's own words; (2) what the answer must hold, "
+        "part by part; (3) what the work is judged by, as a file or quotes; (4) what the work "
+        "is, in a few sentences; (5) what to read, in what order, what is too large, what is "
+        "missing; (6) the bounds: what must not change, what is closed, what a run may cost. "
+        "Mark which rules are the giver's and which are yours. Leave out what you suspect is "
+        "wrong, also as a question: it steers the answer. The skill holds a template. A secret "
+        "refuses the call. Its prose is cleaned first (see clean_brief)."
     ))],
     material: Annotated[list[str] | None, Field(description=(
         "Local paths to grant read access to (directory-grant roots; a file grants its parent "
-        "directory). They must exist, be readable and fall inside the granted roots; "
+        "directory). Name each one in the brief. Keep your own list of suspected faults out of "
+        "them: a file marked read last is still found early. They must exist, be readable and fall inside the granted roots; "
         "the configured forbidden roots are never grantable, directly or via an "
         "ancestor directory (granting $HOME is refused when a forbidden root lies under it)."
     ))] = None,
@@ -233,7 +241,8 @@ async def fable_consult(
     model: Annotated[str | None, Field(description=(
         "One of the configured model ids (the configured default when omitted); "
         "anything else is rejected before launch. `fable_headroom` lists them, and "
-        "which ones are pinned to one account. Omit it for ordinary work. Name a Mythos "
+        "which ones are pinned to one account. When the operator names a model, such as \"your "
+        "mythos advisor\", pass it, whatever the work. Else omit it for ordinary work, and name a Mythos "
         "id only for security or life-sciences work that the pinned account's "
         "organization is verified for: it is the same model as the Fable of its version, "
         "without some of Fable's cyber and biology safeguards, so it is no stronger elsewhere."
@@ -256,6 +265,11 @@ async def fable_consult(
     alias_internal_names: Annotated[bool, Field(description=(
         "When True, applies simple hostname/IP aliasing to the brief before sending. "
         "Default False."
+    ))] = False,
+    dry_run: Annotated[bool, Field(description=(
+        "True returns the role text, the brief as it would be sent and brief_notes on what it "
+        "lacks. Starts nothing and spends nothing. Use it before every paid call you have not "
+        "made in this shape before. Default False."
     ))] = False,
     clean_brief: Annotated[bool, Field(description=(
         "Default True: plain words for the configured house words, and a request to print "
@@ -286,11 +300,12 @@ async def fable_consult(
     by Fable and kept in a PLAINTEXT transcript under the account that ran it.
 
     WHEN TO USE: Fable-grade reasoning on a bounded artifact (a review, plan,
-    diagnosis or scoped implementation). Sibling: `fable_headroom`; call it
-    first when unsure of capacity.
+    diagnosis or scoped implementation). Sibling: `fable_headroom`, for capacity.
+
+    FIRST: fill the skill's brief template, then call with dry_run=True: free.
 
     MODEL: omit it for the default. Mythos is for verified security or biology
-    work, never a way round a Fable decline. Choosing: the served skill.
+    work, never a way round a Fable decline.
 
     PITFALLS: all 13 are in README.md ("fable_consult reference").
 
@@ -320,6 +335,7 @@ async def fable_consult(
                     git_write_override=git_write_override,
                     alias_internal_names=alias_internal_names,
                     clean_brief=clean_brief,
+                    dry_run=dry_run,
                 )
             )
         except FableError as exc:
