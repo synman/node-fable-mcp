@@ -42,7 +42,7 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.4.6"
+__version__ = "2.5.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -231,7 +231,8 @@ async def fable_consult(
     ))] = None,
     model: Annotated[str | None, Field(description=(
         "One of the configured model ids (the configured default when omitted); "
-        "anything else is rejected before launch."
+        "anything else is rejected before launch. `fable_headroom` lists them, and "
+        "which ones are pinned to one account."
     ))] = None,
     effort: Annotated[str | None, Field(description=(
         "low/medium/high/xhigh/max; default per role; raising it costs real time, "
@@ -329,6 +330,17 @@ async def fable_consult(
     return result
 
 
+def _model_facts() -> dict:
+    """The configured models, for the headroom answer. A node with no models set still
+    gets its account rows: the three fields are then null."""
+    try:
+        return {"models": config.models(), "default_model": config.default_model(),
+                "pinned_models": config.pinned_accounts()}
+    except FableError as exc:
+        log.debug("models not listed in headroom class=%s", exc.error_class)
+        return {"models": None, "default_model": None, "pinned_models": None}
+
+
 @mcp.tool(
     annotations=ToolAnnotations(
         title="Fable Headroom",
@@ -370,8 +382,10 @@ def fable_headroom() -> str:
         JSON {status:"ok", accounts:[{email, is_active, windows:[{label,
         pct_used, resets_at}], five_h_avail, five_h_measured, seven_d_avail,
         fable_headroom, gate_ok, usage_age_s, in_cooldown, disabled}, ...],
-        selector_would_pick: <email|null>}. selector_would_pick is the account
-        a fresh fable_consult would try first right now.
+        selector_would_pick: <email|null>, models: [<id>, ...], default_model:
+        <id>, pinned_models: {<id>: <email>}}. selector_would_pick is the account
+        a fresh default-model fable_consult would try first right now. A model in
+        pinned_models always runs on the account beside it and never on another.
     """
     try:
         store = call_state.CallStateStore(config.call_state_path())
@@ -384,6 +398,7 @@ def fable_headroom() -> str:
             "status": "ok",
             "accounts": public_rows,
             "selector_would_pick": candidates[0]["email"] if candidates else None,
+            **_model_facts(),
         })
     except FableError as exc:
         log.debug("tool fable_headroom returns a refusal")

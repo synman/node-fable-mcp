@@ -43,7 +43,7 @@ Terms used in the [README](../README.md), the [operator's guide](operators-guide
 | hooks | Programs your consultation command runs around its tool calls, if it has that feature. |
 | `implement` | The role for a scoped code change. |
 | jargon map | The `jargon_map` setting: words replaced in the server's own role prompt. |
-| ladder | The configured models in order. The caller moves down it, one call at a time. |
+| ladder | The configured models in order. A fresh unarmed call moves down it by itself when a model declines. |
 | `not_in_cswap` | A `fable_headroom` flag: the accounts command did not list this address. |
 | material | The paths you grant for reading. |
 | MCP | Model Context Protocol, the way a client calls a server's tools. |

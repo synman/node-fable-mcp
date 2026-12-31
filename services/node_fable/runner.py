@@ -128,7 +128,7 @@ import threading
 import time
 import uuid
 
-from node_fable import account_snapshot, accounts, call_state, config, logs, mcp_grant, prompts, scrub
+from node_fable import account_snapshot, accounts, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
 from node_fable.errors import FableError
 
 log = logging.getLogger(__name__)
@@ -143,10 +143,31 @@ log = logging.getLogger(__name__)
 
 
 def direct_invoke_models() -> tuple[str, ...]:
-    """The configured models other than the default, derived from the one list
-    so the two cannot silently diverge."""
+    """The configured models other than the default and the pinned ones, derived from
+    the one list so they cannot silently diverge. A pinned model has its own account
+    (the ``pinned_accounts`` setting), so it does not follow the active login."""
     default = config.default_model()
-    return tuple(m for m in config.models() if m != default)
+    pinned = config.pinned_accounts()
+    return tuple(m for m in config.models() if m != default and m not in pinned)
+
+
+def _pinned_launch(account: str, model: str, snapshot=None) -> bool:
+    """Whether a model pinned to ``account`` launches direct (True: that account is the
+    active login, which the switcher refuses) or through the switcher (False). An
+    account the accounts snapshot does not hold is refused before anything launches.
+    A ``disabled`` account still runs: that flag holds an account out of automatic
+    selection, and a pin is not a selection."""
+    if snapshot is None:
+        snapshot = account_snapshot.accounts_snapshot()
+    for acct in snapshot.accounts:
+        if acct.email == account:
+            return bool(acct.is_active)
+    raise FableError(
+        "pinned_account_unavailable",
+        f"model '{model}' is pinned to an account the accounts snapshot does not hold. "
+        "Nothing was launched. The operator adds that account to the switcher, or "
+        "corrects the 'pinned_accounts' setting.",
+    )
 
 
 # Unarmed (confirmed=False): the ``allowed_tools`` setting, read-only file tools
@@ -898,8 +919,12 @@ def _model_used(data: dict) -> str | None:
     return None
 
 
-def _fallback_disclosure(model_used: str | None) -> str | None:
+def _fallback_disclosure(model_used: str | None, pinned_model: str | None = None) -> str | None:
+    """``pinned_model`` is the model the caller named when it is a pinned one: a reply
+    from that very model is what was asked for, not a fallback."""
     if model_used is None or model_used.startswith(config.primary_model_prefix()):
+        return None
+    if pinned_model and model_used.startswith(pinned_model):
         return None
     return (
         f"⚠️ FALLBACK MODEL ANSWERED: {model_used} — this is NOT Fable. "
@@ -911,12 +936,13 @@ def _fallback_disclosure(model_used: str | None) -> str | None:
 
 def _ok_payload(
     data: dict, *, role: str, effort: str, account: str, five_h_measured: bool | None = None,
+    pinned_model: str | None = None,
 ) -> dict:
     """``five_h_measured`` is the selector's reading for the account that ran: False says the
     accounts command reported no 5h window and the gate passed it on the 7d window alone. None is
     a path with no selector reading (a resume, or the direct fallback tiers)."""
     model_used = _model_used(data)
-    disclosure = _fallback_disclosure(model_used)
+    disclosure = _fallback_disclosure(model_used, pinned_model)
     result_text = data.get("result")
     if disclosure and isinstance(result_text, str):
         result_text = f"{disclosure}\n\n{result_text}"
@@ -1114,7 +1140,8 @@ def _attempt(
                             account=account, model=model, session_id=mint_id)
         try:
             if not session_id:  # after the wait, so a call that never got its turn leaves no row
-                store.record_pending(mint_id, role=role, account=account)
+                store.record_pending(mint_id, role=role, account=account,
+                                     via="direct" if direct else "switcher")
             scratch = _scratch_dir_for(mint_id)
             try:
                 prompt_file = os.path.join(scratch, "system-prompt.md")
@@ -1159,6 +1186,26 @@ def _attempt(
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
 
+# A rung of the ladder that could not run at all is passed over, like one that declined.
+_RUNG_PASSED_OVER = frozenset({"no_headroom", "no_active_account", "pinned_account_unavailable", "account_busy"})
+
+
+def _record_safeguard_stop(payload: dict, *, role, brief, material, confirmed, scope, target_repo,
+                           effort, alias_internal_names) -> None:
+    """Keep the prompt a model declined (``safeguard_log``). Never raises."""
+    try:
+        sent = scrub.alias_internal_names(brief) if alias_internal_names else brief
+        system_prompt = prompts.build_prompt(
+            role, confirmed=confirmed, material=material, scope=scope, target_repo=target_repo)
+        safeguard_log.record(
+            role=role, model=payload.get("model") or "", effort=effort or prompts.ROLE_EFFORT_DEFAULT.get(role),
+            session_id=payload.get("session_id"), armed=confirmed, account=payload.get("account"),
+            system_prompt=system_prompt, brief=sent, reply=payload.get("result"),
+        )
+    except Exception as exc:  # the caller still gets the call's own result
+        log.error("safeguard stop not recorded type=%s", type(exc).__name__)
+
+
 def consult(
     *,
     role: str,
@@ -1173,7 +1220,98 @@ def consult(
     git_write_override: bool = False,
     alias_internal_names: bool = False,
 ) -> dict:
-    """Orchestrate one consultation: validate, select, attempt, classify.
+    """One consultation, and the fallback ladder when a model declines (operator order
+    2026-12-31).
+
+    The ladder is the ``models`` setting, in its own order: the operator lists a model's
+    versions newest first, then the next less capable model's versions, and so on. When
+    the model that ran trips its safeguards (``refused``), the prompt is recorded
+    (``safeguard_log``) and the next model in the list is tried, whichever model the call
+    started on, until one answers. A rung that is rate limited, or cannot run at all, is
+    passed over. Any other failure ends the walk with that failure. A rung reached by
+    falling back picks its account with the account selector, as the default model does
+    (operator order 2026-12-31), and not from the active login; a pinned model still
+    uses its own account.
+
+    Two calls never walk the ladder, and both still record the declined prompt. An armed
+    call stops where it is: a confirmed call is never retried anywhere, because the
+    target tree may hold a partial change. A resume stops too: the next model would start
+    fresh, without the conversation the caller meant to continue.
+    """
+    args = dict(role=role, brief=brief, material=material, confirmed=confirmed, session_id=session_id,
+                effort=effort, scope=scope, target_repo=target_repo,
+                git_write_override=git_write_override, alias_internal_names=alias_internal_names)
+    noted = dict(role=role, brief=brief, material=material, confirmed=confirmed, scope=scope,
+                 target_repo=target_repo, effort=effort, alias_internal_names=alias_internal_names)
+    out = _consult_one(model=model, **args)
+    if out.get("failure_class") != "refused":
+        return out
+    _record_safeguard_stop(out, **noted)
+    if session_id or confirmed:
+        return out
+    first = out.get("model") or validate_model(model)
+    ladder = config.models()
+    later = ladder[ladder.index(first) + 1:] if first in ladder else []
+    chain = [{"model": first, "outcome": "refused", "session_id": out.get("session_id")}]
+    declined = out
+    for rung in later:
+        log.warning("model declined, trying the next one from=%s to=%s", chain[-1]["model"], rung)
+        try:
+            out = _consult_one(model=rung, selector=True, **args)
+        except FableError as exc:
+            if exc.error_class not in _RUNG_PASSED_OVER:
+                log.warning("fallback ended by a refusal before launch model=%s", rung)
+                raise
+            log.warning("fallback model could not run, passed over model=%s", rung)
+            chain.append({"model": rung, "outcome": exc.error_class, "session_id": None})
+            continue
+        outcome = "ok" if out.get("status") == "ok" else out.get("failure_class")
+        chain.append({"model": rung, "outcome": outcome, "session_id": out.get("session_id")})
+        if outcome == "ok":
+            notice = (f"⚠️ ANSWERED BY {out.get('model_used') or rung} after {first} declined "
+                      "(safeguard stop). The models tried are in fallback_chain.")
+            out["fallback_chain"] = chain
+            out["fallback_notice"] = notice
+            if isinstance(out.get("result"), str):
+                out["result"] = f"{notice}\n\n{out['result']}"
+            return out
+        if outcome == "refused":
+            _record_safeguard_stop(out, **noted)
+            declined = out
+            continue
+        if outcome == "rate_limited":
+            continue
+        out["fallback_chain"] = chain
+        return out
+    final = dict(declined)
+    final["fallback_chain"] = chain
+    final["message"] = (
+        f"{first} declined the request, and no later configured model answered "
+        f"({len(chain)} tried, see fallback_chain). Each declined prompt is recorded for "
+        "review. Rework the brief and start fresh."
+    )
+    return final
+
+
+def _consult_one(
+    *,
+    role: str,
+    brief: str,
+    material: list[str] | None = None,
+    confirmed: bool = False,
+    session_id: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    scope: str | None = None,
+    target_repo: str | None = None,
+    git_write_override: bool = False,
+    alias_internal_names: bool = False,
+    selector: bool = False,
+) -> dict:
+    """Orchestrate one consultation on one model: validate, select, attempt, classify.
+
+    ``selector`` is set for a rung of the fallback ladder: a model that would follow the
+    active login picks its account with the selector instead.
 
     Per call: at most ONE subprocess attempt per candidate account, at most
     N total (N = candidate count). Only a rate_limited failure moves to the
@@ -1193,7 +1331,10 @@ def consult(
     # was already active when minted must stay direct too, or wrapping it in
     # the switcher launch would refuse it outright (the switcher refuses the
     # CURRENT default-login account).
-    direct = resolved_model in direct_invoke_models()
+    direct = resolved_model in direct_invoke_models() and not selector
+    # A pinned model runs on its own account, whichever login is active.
+    pin = config.pinned_accounts().get(resolved_model)
+    pinned_model = resolved_model if pin else None
     resolved_effort = validate_effort(role, effort)
     add_dirs = add_dir_roots(material, target_repo, role)
     if alias_internal_names:
@@ -1226,6 +1367,13 @@ def consult(
         # recorded for this session_id (rule d; sessions are account-pinned).
         row = call_state.validate_resume(store, session_id, role)
         account = row["account"]
+        if pin and account != pin:
+            raise FableError(
+                "account_mismatch",
+                f"session '{session_id}' ran on another account than the one model "
+                f"'{resolved_model}' is pinned to. A session stays on its account, so this "
+                "model cannot resume it. Resume it with the model it ran on, or start fresh.",
+            )
         # A default-tier session can now be PINNED TO THE ACTIVE ACCOUNT, since
         # `is_active` stopped being a selector exclusion (accounts.py module
         # docstring). Such a session was minted through the direct argv, and
@@ -1235,6 +1383,11 @@ def consult(
         # decided by BOTH the model tier and the live active account, never
         # the model alone; deciding it on the model alone is what would have
         # broken every resume of an active-account fable session.
+        # A session the switcher started (a fallback rung on a pool account) lives under
+        # that account's own profile, so it resumes like a default-model session and the
+        # shared-store check below does not apply to it.
+        by_switcher = row.get("via") == "switcher"
+        direct = direct and not by_switcher
         resume_direct = direct or account == _active_account_email()
         if direct:
             # The switcher-wrapped path enforces the pin STRUCTURALLY: every
@@ -1299,7 +1452,8 @@ def consult(
             store.set_cooldown(account, config.cooldown_s())
         _record(payload, account)
         if payload["status"] == "ok":
-            return _ok_payload(payload["data"], role=role, effort=resolved_effort, account=account)
+            return _ok_payload(payload["data"], role=role, effort=resolved_effort, account=account,
+                               pinned_model=pinned_model)
         if confirmed:
             # Disclosure symmetry (closing-review finding): arming by
             # resuming the unarmed session is the PRIMARY armed path, and
@@ -1309,7 +1463,10 @@ def consult(
             _apply_armed_stop(payload)
         return payload
 
-    if direct:
+    if direct or pin:
+        # A pinned model: its own account, through the switcher unless that account is
+        # the active login. One attempt, like the fallback tiers below, and no failover:
+        # a pin names one account.
         # Fallback tiers: skip the account selector
         # entirely — no accounts.account_rows()/require_candidates() call,
         # no draw against the isolated account pool. Run ONE attempt
@@ -1320,7 +1477,10 @@ def consult(
         # down this account exactly like a selector-path account; it is NOT
         # exempt from self-review rejection, refused-resume rejection, or
         # 429 cooldowns.
-        account = _active_account_email()
+        if pin:
+            account, launch_direct = pin, _pinned_launch(pin, resolved_model)
+        else:
+            account, launch_direct = _active_account_email(), True
         payload = _attempt(
             account=account,
             system_prompt=system_prompt,
@@ -1333,13 +1493,14 @@ def consult(
             git_write_override=git_write_override,
             role=role,
             store=store,
-            direct=True,
+            direct=launch_direct,
         )
         if payload.get("failure_class") == "rate_limited":
             store.set_cooldown(account, config.cooldown_s())
         _record(payload, account)
         if payload["status"] == "ok":
-            return _ok_payload(payload["data"], role=role, effort=resolved_effort, account=account)
+            return _ok_payload(payload["data"], role=role, effort=resolved_effort, account=account,
+                               pinned_model=pinned_model)
         if confirmed:
             # Same armed-Stop disclosure as the selector path — a 429/crash/
             # timeout here may equally land after writing began, and there

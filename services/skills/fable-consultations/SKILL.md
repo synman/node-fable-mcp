@@ -10,7 +10,8 @@ call. `fable_headroom` starts nothing and spends nothing.
 
 ## Before you call
 
-1. When unsure of capacity, call `fable_headroom`. A null `selector_would_pick`
+1. When unsure of capacity, call `fable_headroom`. It also lists `models`, and under
+   `pinned_models` each model that always runs on one account. A null `selector_would_pick`
    means no pool account is eligible for a default-model call.
 2. Leave `confirmed` false to read only. `confirmed=True` lets the consultation
    edit the granted directories at once: set it only on operator approval you can cite.
@@ -39,6 +40,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 | `refused_session` | Rework the brief and start fresh |
 | `account_mismatch` | The active login changed. Start fresh, or ask the operator to switch back |
 | `no_active_account` | The fallback model needs a logged-in account |
+| `pinned_account_unavailable` | The model's own account is not in the switcher. Nothing ran. Tell the operator |
 | `account_busy` | Other consultations held the account for a whole call's time. Nothing ran. Try later |
 | `no_headroom` | No eligible account. Read `accounts` in the reply, then wait or ask the operator |
 | `not_configured`, `missing_env`, `invalid_setting` | A setting is wrong. The message names it; the operator sets it |
@@ -51,7 +53,7 @@ call. `fable_headroom` starts nothing and spends nothing.
 | Class | What to do |
 |---|---|
 | `rate_limited` | That account is now in cooldown. An unarmed default call has already tried the others. Retry later |
-| `refused` | Do not resume. Rework the brief, retry the same model once, then name the next configured model |
+| `refused` | Do not resume. A fresh unarmed call has already tried every later model, listed in `fallback_chain`: rework the brief. An armed call or a resume tried none |
 | `timeout` | The reply holds `session_id`. A resume is likely to work but is not proven |
 | `subprocess_error`, `malformed_output` | Read `message` before another paid call |
 

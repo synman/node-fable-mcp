@@ -40,6 +40,13 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
   only the launch path, because the switcher refuses the
   login it is already on. That holds for resume too: the path is chosen from
   the pinned account versus the live login, never from the model tier alone.
+- **Pinned models.** The `pinned_accounts` setting maps a model id to one account
+  (operator order 2026-12-31). Such a model skips the selector and does not follow
+  the active login: it runs on its account through the switcher, or direct when that
+  account is the active login. One attempt, no failover, and a resume is refused when
+  the session ran on another account. Every other invariant is unchanged on that
+  path. The direct-invoke exception below covers the models that are neither the
+  default nor pinned.
 - **Direct-invoke exception.** Every configured model but the default skips the
   selector and the switcher wrapper entirely and runs against whatever account
   is already the active default login — operator decision, so a fallback tier
@@ -65,8 +72,12 @@ nothing; the safety lists (`forbidden_roots`, `git_write_deny_tools`,
 ## Non-Scope
 
 - Interactive or persistent Fable sessions.
-- Ladder state: the model fallback ladder (the configured models, in order) is CALLER-driven across
-  separate calls; the server holds no ladder memory.
+- Ladder state between calls: the server holds none. Inside one fresh unarmed call it
+  walks the configured models, in order, when a model declines (operator order
+  2026-12-31, `runner.consult`): each rung picks its account with the selector, a
+  pinned model keeps its own, and an armed call or a resume never walks. Every
+  declined prompt is kept in `safeguard-stops.jsonl` (`safeguard_log.py`), because
+  the ordinary log never carries a brief.
 - Editing the account switcher or the accounts command (external programs).
 
 ## Safety

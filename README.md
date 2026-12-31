@@ -113,9 +113,10 @@ explicit `[]` is the operator's deliberate choice of none.
 | `accounts` | `NODE_FABLE_ACCOUNTS` | none (required) | Comma-separated candidate account emails |
 | `accounts_command` | `NODE_FABLE_ACCOUNTS_COMMAND` | none | JSON argv list of the command that prints the accounts snapshot |
 | `accounts_timeout_s` | `NODE_FABLE_ACCOUNTS_TIMEOUT_S` | `60` | Time limit of the accounts command |
-| `models` | `NODE_FABLE_MODELS` | none | JSON list of the model ids a consult may name, in fallback order |
+| `models` | `NODE_FABLE_MODELS` | none | JSON list of the model ids a consult may name, in fallback order: a model's versions newest first, then the next less capable model's versions. A declined prompt moves down this list |
 | `default_model` | `NODE_FABLE_DEFAULT_MODEL` | first listed model | Model used when the caller names none; it launches through the switcher, the others launch directly |
 | `primary_model_prefix` | `NODE_FABLE_PRIMARY_MODEL_PREFIX` | the default model | A reply from a model whose id starts with this carries no fallback banner |
+| `pinned_accounts` | `NODE_FABLE_PINNED_ACCOUNTS` | none | JSON object, model id to account address. A model named here always runs on that account: through the switcher, or directly when that account is the active login. It skips the selector, never fails over, and carries no fallback banner when it answers. Each model must be in `models` |
 | `command` | `NODE_FABLE_COMMAND` | none | JSON argv prefix that runs the consultation command directly |
 | `switcher_command` | `NODE_FABLE_SWITCHER_COMMAND` | none | JSON argv template that runs it under a selected account |
 | `command_args` | `NODE_FABLE_COMMAND_ARGS` | none | Argument template of every launch |
@@ -197,6 +198,8 @@ Before version 2.4.2 a changed server was refused until the census was run by ha
 Versions 2.4.2 and 2.4.3 also measured such a server from the local files.
 To upgrade, restart the server. A server the census has never measured, or could
 not read, still needs a census run.
+
+Version 2.5.0 adds the `pinned_accounts` setting. It also moves a declined prompt down the `models` list by itself and keeps each declined prompt in `safeguard-stops.jsonl`. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
 Version 2.4.6 fixes that. To upgrade, restart the server.
@@ -308,7 +311,7 @@ fable_consult(role="implement", session_id="abc123", confirmed=True,
 
 Read the [fable_consult reference](#fable_consult-reference) before first use — it names all 13
 caller-facing pitfalls (secret refusal, arming semantics, the git-write
-deny, session/resume rules, the caller-driven model-fallback ladder, cost,
+deny, session/resume rules, the model-fallback ladder, cost,
 and the plaintext-transcript exposure of granted material paths). The tool
 description keeps the cost, write guard and credential rules and points here.
 
@@ -416,11 +419,16 @@ PITFALLS (all thirteen, numbered — read before first use):
       call would have — for roles whose whole value is depth, that
       makes a downgrade invisible at the point of use. max sees
       diminishing returns and may run slower still.
-  (12) The model-fallback ladder (the `models` setting, in order) is CALLER-driven across separate calls — a
-      refused response NAMES the tier that refused (refused_tier +
-      message); rework your brief, retry that SAME tier once fresh, and
-      only then re-invoke with model=<next tier>; the server holds no
-      ladder state and cannot stop you skipping tiers.
+  (12) The model-fallback ladder is the `models` setting, in order. When the
+      model that ran declines (refused), a fresh unarmed call moves down the
+      list by itself, from the model it started on, until one answers. The
+      reply then carries fallback_chain and fallback_notice, and its result
+      opens with the notice. Each rung reached this way picks its account
+      with the account selector; a pinned model keeps its own account. An
+      armed call and a resume never move down: they return refused, and
+      naming the next model is then the caller's step. Every declined prompt
+      is kept in safeguard-stops.jsonl in the state directory for review.
+      The server holds no ladder state between calls.
   (13) Every material path you grant is read by Fable and persists in a
       PLAINTEXT transcript under whichever account ran the call,
       including personal consumer accounts — never grant a path holding

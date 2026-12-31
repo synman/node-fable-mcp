@@ -7,7 +7,8 @@ A stdio MCP server is NOT a singleton — every CC session spawns its own
 server process — so this file is the only shared state between them.
 
 Row shape, keyed by session_id:
-  {role, account, status, terminal_reason, failure_class, created_ts, last_ts}
+  {role, account, status, terminal_reason, failure_class, created_ts, last_ts, via}
+``via`` is how a new session was launched, "switcher" or "direct"; an older row has none.
 ``status`` is "pending" from ``record_pending`` (written BEFORE spawn, for
 every FRESH mint — never for a resume target) through to "ok"/"error" once
 ``record_result`` overwrites it with the real outcome. A row stuck at
@@ -265,7 +266,7 @@ class CallStateStore:
 
         self._with_locked_state(_mut, write=True)
 
-    def record_pending(self, session_id: str, *, role: str, account: str) -> None:
+    def record_pending(self, session_id: str, *, role: str, account: str, via: str | None = None) -> None:
         """Insert a row for a freshly-minted session_id BEFORE the
         subprocess spawns, so a kill (timeout, crash, cancellation) still
         leaves an addressable row instead of an orphaned transcript with no
@@ -294,6 +295,8 @@ class CallStateStore:
                 "failure_class": None,
                 "last_ts": now,
             })
+            if via:  # how it was launched: "switcher" or "direct". A later result keeps it.
+                row["via"] = via
             data["sessions"][session_id] = row
             _drop_old_sessions(data["sessions"], now)
 

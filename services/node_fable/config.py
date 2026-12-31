@@ -190,6 +190,22 @@ def primary_model_prefix() -> str:
     return _text("primary_model_prefix") or default_model()
 
 
+def pinned_accounts() -> dict[str, str]:
+    """Model id -> the one account that model always runs on (JSON map; none by default).
+
+    A pinned model never runs the account selector and never follows the active login:
+    it launches on its account, whichever login is active. A model named here that is
+    not in ``models`` is a mistake in the settings, and is refused by name."""
+    pins = _map("pinned_accounts") or {}
+    unknown = sorted(set(pins) - set(models()))
+    if unknown:
+        raise FableError(
+            "invalid_setting",
+            f"setting 'pinned_accounts' names a model that is not in 'models': {', '.join(unknown)}",
+        )
+    return pins
+
+
 # --- launch commands ----------------------------------------------------------------------------
 
 

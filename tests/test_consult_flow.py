@@ -367,7 +367,7 @@ def test_refused_result_blocks_later_resume(env, monkeypatch):
         "result": "I can't help with that.",
         "num_turns": 1,
     })
-    spawn = SpawnRecorder([(0, refused_stdout, "", False)])
+    spawn = SpawnRecorder([(0, refused_stdout, "", False)] * 3)  # every model of the ladder declines
     _wire(monkeypatch, spawn, rows=("a@example.com",))
     out = runner.consult(role="plan", brief="x")
     assert out["failure_class"] == "refused"
@@ -843,3 +843,163 @@ def test_a_call_runs_once_the_consultation_before_it_ends(env, monkeypatch):
     out = runner.consult(role="plan", brief="plan it")
     free.join()
     assert out["status"] == "ok" and len(spawn.calls) == 1
+
+
+# --- the fallback ladder on a safeguard stop, and pinned models -------------------------------
+
+
+def _declined(model="fable-test-1"):
+    return (0, json.dumps({"is_error": False, "modelUsage": {model: {}}, "num_turns": 1,
+                           "result": "I can't help with that."}), "", False)
+
+
+def _answered(model):
+    return (0, _ok_stdout(model=model), "", False)
+
+
+def _stops(tmp_path=None):
+    from node_fable import safeguard_log
+    path = safeguard_log.path()
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_a_declined_prompt_goes_to_the_next_model_and_is_recorded(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), _answered("fallback-test-1")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="plan the SENTINEL work")
+    assert out["status"] == "ok" and out["model_used"] == "fallback-test-1"
+    assert [(r["model"], r["outcome"]) for r in out["fallback_chain"]] == [
+        ("fable-test-1", "refused"), ("fallback-test-1", "ok")]
+    assert out["result"].startswith(out["fallback_notice"]) and "fable-test-1 declined" in out["fallback_notice"]
+    # the rung picked its account with the selector, not from the active login
+    assert out["account"] == "a@example.com"
+    assert spawn.calls[1]["argv"][:3] == ["fake-switch", "run", "a@example.com"]
+    rows = _stops()
+    assert len(rows) == 1 and rows[0]["model"] == "fable-test-1" and rows[0]["role"] == "plan"
+    assert rows[0]["brief"] == "plan the SENTINEL work" and rows[0]["reply"] == "I can't help with that."
+    assert rows[0]["system_prompt"] and "@" not in (rows[0]["account"] or "")
+
+
+def test_the_ladder_starts_below_the_model_that_was_asked_for(env, monkeypatch):
+    spawn = SpawnRecorder([_declined("fallback-test-1"), _answered("fallback-test-2")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    monkeypatch.setattr(runner, "_active_account_email", lambda snapshot=None: "active@example.com")
+    out = runner.consult(role="plan", brief="x", model="fallback-test-1")
+    assert [r["model"] for r in out["fallback_chain"]] == ["fallback-test-1", "fallback-test-2"]
+
+
+def test_when_every_model_declines_the_caller_is_told_and_each_prompt_is_kept(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), _declined("fallback-test-1"), _declined("fallback-test-2")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["failure_class"] == "refused" and len(out["fallback_chain"]) == 3
+    assert "no later configured model answered" in out["message"]
+    assert [r["model"] for r in _stops()] == ["fable-test-1", "fallback-test-1", "fallback-test-2"]
+
+
+def test_a_rate_limited_rung_is_passed_over(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), (1, _RATE_STDOUT, "", False), _answered("fallback-test-2")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["status"] == "ok"
+    assert [r["outcome"] for r in out["fallback_chain"]] == ["refused", "rate_limited", "ok"]
+
+
+def test_another_failure_ends_the_walk(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), (-1, "", "timeout", True)])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="plan", brief="x")
+    assert out["failure_class"] == "timeout" and len(spawn.calls) == 2
+    assert [r["outcome"] for r in out["fallback_chain"]] == ["refused", "timeout"]
+
+
+def test_an_armed_call_that_is_declined_is_recorded_and_never_tried_elsewhere(env, monkeypatch):
+    spawn = SpawnRecorder([_declined()])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    out = runner.consult(role="implement", brief="apply it", confirmed=True)
+    assert out["failure_class"] == "refused" and "fallback_chain" not in out
+    assert len(spawn.calls) == 1
+    assert [(r["model"], r["armed"]) for r in _stops()] == [("fable-test-1", True)]
+
+
+def test_a_declined_resume_is_recorded_and_never_tried_elsewhere(env, monkeypatch):
+    spawn = SpawnRecorder([_answered("fable-test-1"), _declined()])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    sid = runner.consult(role="plan", brief="first")["session_id"]
+    out = runner.consult(role="plan", brief="second", session_id=sid)
+    assert out["failure_class"] == "refused" and "fallback_chain" not in out
+    assert len(spawn.calls) == 2 and len(_stops()) == 1
+
+
+def test_a_session_a_fallback_rung_started_resumes_through_the_switcher(env, monkeypatch):
+    spawn = SpawnRecorder([_declined(), _answered("fallback-test-1"), _answered("fallback-test-1")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    sid = runner.consult(role="plan", brief="first")["session_id"]
+    assert call_state.CallStateStore(config.call_state_path()).get(sid)["via"] == "switcher"
+    out = runner.consult(role="plan", brief="second", session_id=sid, model="fallback-test-1")
+    assert out["status"] == "ok"
+    assert spawn.calls[2]["argv"][:3] == ["fake-switch", "run", "a@example.com"]
+
+
+def test_the_record_drops_old_rows_and_is_owner_only(env, monkeypatch):
+    from node_fable import safeguard_log
+    now = [1_000_000_000.0]
+    monkeypatch.setattr(safeguard_log.time, "time", lambda: now[0])
+    row = dict(role="plan", model="m", effort="high", session_id="s", armed=False, account="a@example.com",
+               system_prompt="sp", brief="b", reply="r")
+    assert safeguard_log.record(**row)
+    now[0] += (safeguard_log.KEEP_DAYS + 1) * 86400
+    assert safeguard_log.record(**dict(row, session_id="later"))
+    assert [r["session_id"] for r in _stops()] == ["later"]
+    assert safeguard_log.path().stat().st_mode & 0o777 == 0o600
+
+
+def _pin(monkeypatch, *, active, held=True, model="fallback-test-1"):
+    monkeypatch.setenv("NODE_FABLE_PINNED_ACCOUNTS", json.dumps({model: "pin@example.com"}))
+    accounts_held = [types.SimpleNamespace(email="pin@example.com", is_active=active)] if held else []
+    monkeypatch.setattr(runner.account_snapshot, "accounts_snapshot",
+                        lambda: types.SimpleNamespace(accounts=accounts_held))
+
+    def _no_selector(*a, **kw):
+        raise AssertionError("a pinned model must never run the account selector")
+
+    monkeypatch.setattr(accounts, "account_rows", _no_selector)
+
+
+@pytest.mark.parametrize("active, prefix", [(False, ["fake-switch", "run", "pin@example.com"]), (True, ["fake-cmd"])])
+def test_a_pinned_model_runs_on_its_account_whichever_login_is_active(env, monkeypatch, active, prefix):
+    spawn = SpawnRecorder([_answered("fallback-test-1")])
+    monkeypatch.setattr(runner, "_spawn", spawn)
+    _pin(monkeypatch, active=active)
+    monkeypatch.setattr(runner, "_active_account_email", lambda snapshot=None: "someone-else@example.com")
+    out = runner.consult(role="plan", brief="x", model="fallback-test-1")
+    assert out["status"] == "ok" and out["account"] == "pin@example.com"
+    assert spawn.calls[0]["argv"][:len(prefix)] == prefix
+    assert out["fallback_disclosure"] is None  # the model that was asked for answered
+    assert "fallback-test-1" not in runner.direct_invoke_models()
+
+
+def test_a_pinned_model_whose_account_is_missing_is_refused_before_launch(env, monkeypatch):
+    spawn = SpawnRecorder([])
+    monkeypatch.setattr(runner, "_spawn", spawn)
+    _pin(monkeypatch, active=False, held=False)
+    with pytest.raises(FableError) as refusal:
+        runner.consult(role="plan", brief="x", model="fallback-test-1")
+    assert refusal.value.error_class == "pinned_account_unavailable" and spawn.calls == []
+
+
+def test_a_pinned_model_does_not_resume_a_session_from_another_account(env, monkeypatch):
+    spawn = SpawnRecorder([_answered("fable-test-1")])
+    _wire(monkeypatch, spawn, rows=("a@example.com",))
+    sid = runner.consult(role="plan", brief="first")["session_id"]
+    monkeypatch.setenv("NODE_FABLE_PINNED_ACCOUNTS", json.dumps({"fallback-test-1": "pin@example.com"}))
+    with pytest.raises(FableError) as refusal:
+        runner.consult(role="plan", brief="second", session_id=sid, model="fallback-test-1")
+    assert refusal.value.error_class == "account_mismatch" and len(spawn.calls) == 1
+
+
+def test_a_pin_for_a_model_that_is_not_listed_is_refused_by_name(env, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_PINNED_ACCOUNTS", json.dumps({"not-a-model": "pin@example.com"}))
+    with pytest.raises(FableError) as refusal:
+        config.pinned_accounts()
+    assert refusal.value.error_class == "invalid_setting" and "not-a-model" in str(refusal.value)

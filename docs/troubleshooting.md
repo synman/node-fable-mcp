@@ -237,11 +237,26 @@ Check: the call passes this step.
 | `session_id '...' is not in the call-state store` | `unknown_session` | Start fresh, or check `state_dir` |
 | `session '...' ended in a refusal` | `refused_session` | Rewrite the brief and start fresh |
 | `session '...' is pinned to account` | `account_mismatch` | Switch the active login back, or start fresh |
+| `session '...' ran on another account than the one model` | `account_mismatch` | Resume with the model the session ran on, or start fresh |
 | `another consultation held this account` | `account_busy` | Nothing was launched. Try again later, or pick another account with `fable_headroom` |
 
 A `self_review` reply also carries `failure_class` `refused`, although nothing launched (proof: `services/node_fable/call_state.py` `validate_resume`).
 
 Check: the next call returns no resume error.
+
+## A pinned model's account is missing
+
+You see class `pinned_account_unavailable`:
+
+```text
+model '...' is pinned to an account the accounts snapshot does not hold.
+```
+
+Cause: the `pinned_accounts` setting names an account the accounts command does not report (proof: `services/node_fable/runner.py` `_pinned_launch`). Nothing was launched.
+
+Fix: add the account to your switcher, or correct the address in `pinned_accounts`.
+
+Check: `fable_headroom` shows the model under `pinned_models`, and a consultation on it launches.
 
 ## No account is active
 
