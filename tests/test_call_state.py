@@ -227,6 +227,7 @@ def test_a_state_file_moved_aside_starts_empty_whatever_the_backup_holds(tmp_pat
     store = _two_sessions(tmp_path)
     store.path.unlink()
     assert store.get("s-1") is None
+    assert store.get("s-1") is None  # the first read leaves an empty file behind
 
 
 def test_damaged_text_with_a_damaged_backup_still_refuses(tmp_path):

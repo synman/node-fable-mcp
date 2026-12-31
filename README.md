@@ -198,6 +198,9 @@ Versions 2.4.2 and 2.4.3 also measured such a server from the local files.
 To upgrade, restart the server. A server the census has never measured, or could
 not read, still needs a census run.
 
+Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.
+Version 2.4.6 fixes that. To upgrade, restart the server.
+
 ## Logging
 
 The server and the census command log to stderr, where the client keeps a stdio server's

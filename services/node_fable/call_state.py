@@ -155,8 +155,7 @@ class CallStateStore:
 
         Under the lock, a file that is empty or not valid is a write that was cut off,
         so the backup is the state before that write. With no usable backup, invalid
-        text still refuses. The caller drops a backup's state for a file that was not
-        there at all: that is a fresh start or a deliberate reset."""
+        text still refuses."""
         fh.seek(0)
         raw = fh.read()
         if not raw.strip():
@@ -194,7 +193,11 @@ class CallStateStore:
 
     def _with_locked_state(self, fn: Callable[[dict], Any], write: bool):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        existed = self.path.exists()
+        if not self.path.exists():
+            # A file that is not there is a fresh start or a deliberate reset. Drop the
+            # old copy before the file is made, or the empty file a read leaves behind
+            # would bring that state back on the next call.
+            self.backup_path.unlink(missing_ok=True)
         # 0600: rows carry the consumer-account emails and session→account
         # pins — owner-only, like every credential-adjacent local file
         # (review finding). O_CREAT mode applies on creation; chmod covers a
@@ -210,8 +213,6 @@ class CallStateStore:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:
                 data, from_file = self._read_locked(fh)
-                if not from_file and not existed:
-                    data, from_file = {"sessions": {}, "cooldowns": {}}, True
                 result = fn(data)
                 if write:
                     if from_file:  # never copy damaged text over the last good copy
