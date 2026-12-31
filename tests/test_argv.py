@@ -204,6 +204,8 @@ def test_git_write_deny_present_in_both_guard_states(confirmed):
         "Bash(git * push *)",
         "Bash(sh -c *git commit*)",
         "Bash(sh -c *git push*)",
+        "Bash(sh -c *git * commit*)",
+        "Bash(sh -c *git * push*)",
     ):
         assert deny in tail
     # commit and push must be denied SYMMETRICALLY across every pattern
@@ -334,6 +336,7 @@ def test_canary_argv_regression():
         "Bash(git * commit)", "Bash(git * commit *)",
         "Bash(git * push)", "Bash(git * push *)",
         "Bash(sh -c *git commit*)", "Bash(sh -c *git push*)",
+        "Bash(sh -c *git * commit*)", "Bash(sh -c *git * push*)",
         # ^ deliberate bump 2026-09-07: push deny extended to the -C and
         # sh -c variants (review finding — commit/push asymmetry).
         "--system-prompt-file", "/scratch/system-prompt.md",
@@ -435,6 +438,8 @@ def test_direct_path_git_write_deny_present(confirmed):
         "Bash(git * push *)",
         "Bash(sh -c *git commit*)",
         "Bash(sh -c *git push*)",
+        "Bash(sh -c *git * commit*)",
+        "Bash(sh -c *git * push*)",
     ):
         assert deny in tail
     if confirmed:
