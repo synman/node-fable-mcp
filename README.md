@@ -218,6 +218,9 @@ Version 2.5.7 can limit the command's own tools. Before it, an unarmed run was o
 Version 2.6.0 helps a caller frame the request: the tool text asks for the parts of a sound brief, the skill holds a template, and `dry_run=True` shows the role text, the brief and what it lacks at no cost. To upgrade, restart the server.
 
 Version 2.7.0 adds `fable_prepare`, which writes the brief from a short order. `model` also takes a family's own word, such as `mythos`, for its newest version. A paid call refuses a brief with an unfilled mark, and each answer carries `check_answer`. To upgrade, restart the server.
+
+Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
+
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.
 
 Version 2.4.5 could bring old sessions back after `call-state.json` was deleted.

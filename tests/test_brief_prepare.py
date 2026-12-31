@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -178,3 +179,37 @@ def test_a_forbidden_path_is_refused_before_it_is_looked_at(tmp_path, monkeypatc
     with pytest.raises(FableError) as refusal:
         _prepare([tmp_path])
     assert refusal.value.error_class == "forbidden_path"
+
+
+@pytest.mark.parametrize("kind", ["clean", "process"])
+@pytest.mark.parametrize("nested", [False, True], ids=["own", "submodule"])
+def test_the_survey_starts_no_filter_a_repository_names(tmp_path, kind, nested):
+    mark = tmp_path / "ran"
+
+    def git(where, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "protocol.file.allow=always", "-C", str(where), *args], check=True, capture_output=True)
+
+    def repo(name):
+        path = tmp_path / name
+        path.mkdir()
+        git(path, "init", "-q")
+        (path / "a.txt").write_text("one\n")
+        (path / ".gitattributes").write_text("*.txt filter=probe.x\n")
+        git(path, "add", "a.txt", ".gitattributes")
+        git(path, "commit", "-qm", "base")
+        return path
+
+    top = repo("top")
+    inner = top
+    if nested:
+        git(top, "submodule", "add", "-q", str(repo("lib")), "lib")
+        git(top, "commit", "-qm", "lib")
+        inner = top / "lib"
+    git(inner, "config", f"filter.probe.x.{kind}", f"sh -c 'touch {mark}; cat'")
+    git(inner, "config", "filter.probe.x.required", "true")
+    time.sleep(1.1)
+    (inner / "a.txt").write_text("two\n")  # the same size, so only the content tells
+    found = brief_prepare.survey(str(top))
+    assert not mark.exists()
+    assert found["changed"] == ([] if nested else ["a.txt"])

@@ -78,16 +78,42 @@ ASKS = {
 }
 
 
-def _git(where: str, *args: str) -> str | None:
-    """Read-only git, or None. No lock is taken and no program the repository names is started."""
+def _run_git(where: str, args, env: dict | None = None) -> subprocess.CompletedProcess | None:
     argv = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", where, *args]
     try:
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                              timeout=GIT_TIMEOUT_S)
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                              timeout=GIT_TIMEOUT_S, env=env)
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("repository not read type=%s", type(exc).__name__)
         return None
-    return done.stdout if done.returncode == 0 else None
+
+
+def _no_filters(where: str) -> dict | None:
+    """An environment in which git starts no filter, or None when the filters cannot be listed.
+
+    A repository's own config can name a program as a filter, and git runs it to compare a
+    changed file. Each one is blanked here. Reading the config starts nothing."""
+    listed = _run_git(where, ("config", "--null", "--name-only", "--get-regexp", r"^filter\."))
+    if listed is None or listed.returncode not in (0, 1):  # 1: no filter is configured
+        return None
+    names = {key[len("filter."):].rsplit(".", 1)[0] for key in listed.stdout.split("\0") if key.count(".") > 1}
+    pairs = [(f"filter.{name}.{field}", "false" if field == "required" else "")
+             for name in sorted(names) for field in ("clean", "smudge", "process", "required")]
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+    first = int(env.get("GIT_CONFIG_COUNT") or 0)
+    for at, (key, value) in enumerate(pairs, first):
+        env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
+    env["GIT_CONFIG_COUNT"] = str(first + len(pairs))
+    return env
+
+
+def _git(where: str, *args: str) -> str | None:
+    """Read-only git, or None. No lock is taken and no program the repository names is started."""
+    env = _no_filters(where)
+    if env is None:
+        return None
+    done = _run_git(where, args, env)
+    return done.stdout if done is not None and done.returncode == 0 else None
 
 
 def _walk(folder: str) -> list[str]:
@@ -120,7 +146,7 @@ def survey(path: str) -> dict:
         files = [spec] if folder != real else _walk(folder)
     else:
         files = sorted({f for f in listed.split("\0") if f})[:MAX_FILES]
-        state = _git(folder, "status", "--porcelain", "-z", "--no-renames", "--", spec)
+        state = _git(folder, "status", "--porcelain", "-z", "--no-renames", "--ignore-submodules=dirty", "--", spec)
         changed = None if state is None else [line[3:] for line in state.split("\0") if line]
         left_out = _git(folder, "ls-files", "-oi", "--exclude-standard", "--directory", "-z", "--", spec) or ""
         ignored = [f for f in left_out.split("\0") if f and not _BUILT & set(f.rstrip("/").split("/"))]
