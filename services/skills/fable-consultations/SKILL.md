@@ -103,7 +103,7 @@ A brief you wrote or changed by hand gets one call with `dry_run=True` first. It
 `role_text`: it sits above your brief, so change the role if the two pull apart. Fix what
 `brief_notes` names. Then send the same call without `dry_run`.
 
-The server then cleans the brief once. House words become plain ones, and a plain request for the
+The server then cleans the brief once. House words become plain ones, unless the quoted order or a file's own name has the word, and a plain request for the
 model's thinking becomes one for its conclusion and evidence. Code, quotes, paths and names stay
 as they are. Read `brief_changes` for each edit and `brief_notes` for what it left for you to fix.
 Security work is sent as written: the cleaner never softens it, and neither should you. Pass

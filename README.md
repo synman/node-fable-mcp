@@ -231,6 +231,8 @@ Version 2.9.0 makes an answer easier to trust. The reply puts `result` last, so 
 
 Version 2.9.1 refuses a grant of `/`, which earlier versions accepted although it holds every forbidden root. A bare `/` or `~/` in a long order is no longer read as the work. Upgrade and restart the server.
 
+Version 2.9.2 keeps a house word that the quoted order or a file's own name has, so the brief never gives one thing two names. To upgrade, restart the server.
+
 Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
 
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.

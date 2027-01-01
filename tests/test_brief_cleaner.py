@@ -144,3 +144,16 @@ def test_the_log_line_holds_counts_only(caplog):
         brief_cleaner.clean("BRIEF-MARKER zorbx")
     lines = [r.getMessage() for r in caplog.records]
     assert "brief cleaned edits=1 notes=0" in lines and not any("MARKER" in line or "zorbx" in line for line in lines)
+
+
+@pytest.mark.parametrize("text, kept", [
+    ("> refactor the zorbx\n\nThe zorbx is a tool.", True),
+    ("Read /tmp/a/zorbx.md: the zorbx to refactor.", True),
+    ("The zorbx is in /tmp/zorbx/notes.md.", False),  # only a folder on the way
+    ("The zorbx is in /tmp/a/notes.md.", False),
+    ('The zorbx said "zorbx is up".', False),
+])
+def test_a_house_word_the_reader_meets_anyway_is_kept(monkeypatch, text, kept):
+    monkeypatch.setenv("NODE_FABLE_JARGON_MAP", json.dumps({"zorbx": "the framework"}))
+    cleaned, changes, _notes = brief_cleaner.clean(text)
+    assert (cleaned == text and changes == []) is kept

@@ -19,7 +19,7 @@ How to run node-fable-mcp day to day. To set it up, see the [install guide](inst
 
 ## The brief is cleaned before it is sent
 
-- House words in `jargon_map` become plain ones, and a request to print the model's thinking becomes one for its conclusion and evidence (proof: `services/node_fable/brief_cleaner.py` `clean`). The reply lists each edit in `brief_changes`.
+- House words in `jargon_map` become plain ones, unless the quoted order or the name of a file in the brief has the word, and a request to print the model's thinking becomes one for its conclusion and evidence (proof: `services/node_fable/brief_cleaner.py` `clean`). The reply lists each edit in `brief_changes`.
 - The second edit follows the model maker's own advice. No study shows that swapping single words lowers false stops, so the first is for clear reading. Put only house words in `jargon_map`. Never use it to disguise a request: that breaks the maker's usage policy.
 - After a stop, nothing is reworded and sent again. Read `safeguard-stops.jsonl` in the state directory: each row has the category, the brief that was sent and its edits (proof: `services/node_fable/safeguard_log.py` `record`).
 - A stop can also come from the files a consultation reads. The cleaner cannot see those.
@@ -81,7 +81,7 @@ The server and the census write to stderr and keep no log file (proof: `services
 At start, expect a line that ends like this:
 
 ```text
-started version=2.9.1 build=<commit id>
+started version=2.9.2 build=<commit id>
 ```
 
 For each consultation, look for this pair (proof: `services/node_fable/runner.py` `_attempt`):

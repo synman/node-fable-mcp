@@ -81,6 +81,12 @@ def _inside(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
     return any(start < e and end > s for s, e in spans)
 
 
+def _met_anyway(brief: str, names: list[tuple[int, int]]) -> str:
+    """The quoted order and the last part of each path or name: words the reader meets whatever the prose says."""
+    lines = re.findall(r"^[ \t]*>.*$", brief, re.MULTILINE)
+    return "\n".join(lines + [brief[s:e].rstrip("/.,;:)\"'`").rsplit("/", 1)[-1] for s, e in names])
+
+
 def _is_order(text: str, start: int) -> bool:
     """Whether a thinking request at ``start`` is the caller's own order, not negated."""
     before = text[:start]
@@ -104,7 +110,11 @@ def clean(brief: str) -> tuple[str, list[dict], list[str]]:
         new = EVIDENCE_REQUEST
         edits.append((*m.span(), new[0].upper() + new[1:] if m.group(0)[0].isupper() else new, "thinking_request"))
 
+    met = _met_anyway(brief, _spans(_NAME_RE, brief))
     for pattern, neutral in scrub.jargon_patterns():
+        if pattern.search(met):  # another word for it would name a second thing
+            log.debug("a house word was kept, the order or a file name has it")
+            continue
         for m in pattern.finditer(brief):
             if _inside(*m.span(), names) or _inside(*m.span(), [(s, e) for s, e, _n, _k in edits]):
                 continue
