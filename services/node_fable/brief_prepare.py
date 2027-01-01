@@ -184,17 +184,21 @@ def _real(path: str) -> str:
     return os.path.realpath(os.path.expanduser(path))
 
 
-def _credentials_beside(roots: list[str], surveys: list[dict]) -> list[str]:
-    """Files named like credentials in what a grant opens beyond the folders already surveyed."""
+def _credentials_beside(roots: list[str], surveys: list[dict]) -> tuple[list[str], list[str]]:
+    """Files named like credentials in what a grant opens beyond the folders already surveyed,
+    and the folders too large to have been checked in full."""
     seen = [_real(s["path"]) for s in surveys if os.path.isdir(_real(s["path"]))]
     known = {_real(c) for s in surveys for c in s["credentials"]}
-    found = []
+    found, partly = [], []
     for root in dict.fromkeys(_real(r) for r in roots):
         if any(root == s or root.startswith(s + os.sep) for s in seen):
             continue
-        found += [os.path.join(root, n) for n in _walk(root)
+        names = _walk(root)
+        if len(names) >= MAX_FILES:
+            partly.append(root)
+        found += [os.path.join(root, n) for n in names
                   if _matches(os.path.basename(n), _CREDENTIALS) and not _matches(os.path.basename(n), _NOT_CREDENTIALS)]
-    return [f for f in dict.fromkeys(found) if _real(f) not in known]
+    return [f for f in dict.fromkeys(found) if _real(f) not in known], partly
 
 
 def _files(count: int) -> str:
@@ -280,7 +284,7 @@ def _large(surveys, read_first) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _before(material, surveys, order, model, taken, beside) -> list[str]:
+def _before(material, surveys, order, model, taken, checked_beside) -> list[str]:
     """What to settle before money is spent, from facts read here."""
     steps = list(taken)
     for s in surveys:
@@ -297,6 +301,10 @@ def _before(material, surveys, order, model, taken, beside) -> list[str]:
                          "transcript. Move them, or grant narrower paths.")
         if s["capped"]:
             steps.append(f"{s['path']} holds more than {MAX_FILES} files. Grant narrower paths.")
+    beside, partly = checked_beside
+    for root in partly:
+        steps.append(f"{root} holds more than {MAX_FILES} files, so not all of it was checked for files named like credentials. "
+                     "Grant narrower paths.")
     if beside:
         steps.append(f"These look like credentials, and the grant opens them: {_some(beside)}. All that is read stays in a plain "
                      "transcript. Move them, or put what you grant in a folder of its own.")

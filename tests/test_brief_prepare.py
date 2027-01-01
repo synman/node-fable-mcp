@@ -251,3 +251,10 @@ def test_changes_are_asked_for_in_any_spelling(words, asked):
 def test_the_advisor_is_told_to_try_its_own_tools_for_what_is_not_here(repo):
     assert brief_prepare.OWN_TOOLS in _prepare([repo], not_here="the live host")["brief"]
     assert brief_prepare.OWN_TOOLS not in _prepare([repo], not_here="none")["brief"]
+
+
+def test_the_root_of_the_disk_is_never_granted(tmp_path, monkeypatch, fake_cli):
+    monkeypatch.setenv("NODE_FABLE_FORBIDDEN_ROOTS", json.dumps([str(tmp_path / "closed")]))
+    with pytest.raises(FableError) as refusal:
+        runner.validate_grant_path("/", "material")
+    assert refusal.value.error_class == "forbidden_path"

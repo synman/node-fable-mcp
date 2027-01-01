@@ -229,6 +229,8 @@ Version 2.8.3 says which words of a short order it read nothing from. To upgrade
 
 Version 2.9.0 makes an answer easier to trust. The reply puts `result` last, so a client that shows only the start still shows how to check it, and the check now leaves a file. `fable_prepare` reads joined names in a long order, lists each path once, warns once for each folder, finds files named like credentials in all that is granted, and says which word set the job. `waited_s` says how long a call waited for its account, and `runs.jsonl` in the state directory keeps one line of counts for each launch. To upgrade, restart the server.
 
+Version 2.9.1 refuses a grant of `/`, which earlier versions accepted although it holds every forbidden root. A bare `/` or `~/` in a long order is no longer read as the work. Upgrade and restart the server.
+
 Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
 
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.

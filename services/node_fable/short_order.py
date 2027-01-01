@@ -116,7 +116,9 @@ def _joined(order: str) -> list[str]:
 
 def _spelled_names(order: str, known: list[tuple[str, str, bool]]) -> list[str]:
     names = {n.lower() for n, _p, _s in known}
-    paths = [w for w in words(order) if w.startswith(("/", "~/")) and os.path.exists(os.path.expanduser(w))]
+    whole = {os.path.realpath(p) for p in ("/", os.path.expanduser("~"))}  # "speed / accuracy" names no work
+    paths = [w for w in words(order) if w.startswith(("/", "~/")) and os.path.exists(os.path.expanduser(w))
+             and os.path.realpath(os.path.expanduser(w)) not in whole]
     return list(dict.fromkeys(paths + [w for w in _joined(order) if w.lower() in names]))
 
 

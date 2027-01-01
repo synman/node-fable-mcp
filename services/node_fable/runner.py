@@ -286,7 +286,7 @@ def _assert_not_forbidden(resolved: str, kind: str, original: str) -> None:
         if (
             resolved == root
             or resolved.startswith(root + os.sep)
-            or root.startswith(resolved + os.sep)
+            or root.startswith(os.path.join(resolved, ""))  # join, so "/" does not become "//"
         ):
             raise FableError(
                 "forbidden_path",

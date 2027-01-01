@@ -178,3 +178,11 @@ def test_the_word_that_set_the_job_is_said(desk):
     assert any('from the word "refactor"' in b for b in brief_prepare.prepare(order="saga refactor export-tool")["before"])
     assert any("no word asks for another" in b for b in brief_prepare.prepare(order="saga export-tool")["before"])
     assert not any("I took the job" in b for b in brief_prepare.prepare(order="saga export-tool", role="plan")["before"])
+
+
+def test_a_bare_slash_or_home_in_a_long_order_is_not_the_work(desk):
+    order = ("please look with great care at how we trade speed / accuracy and what lives under ~/ "
+             "across the whole of export-tool and then tell us what to change")
+    assert not short_order.is_short(order)
+    assert [n for n, _h, _o in short_order.work(order, short_order.catalog())] == ["export-tool"]
+    assert short_order._spelled_names(order.replace("export-tool", "gamma-mcp"), short_order.catalog()) == ["gamma-mcp"]
