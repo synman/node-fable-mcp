@@ -227,6 +227,8 @@ Version 2.8.2 asks about an advisor that no configured model is named after, and
 
 Version 2.8.3 says which words of a short order it read nothing from. To upgrade, restart the server.
 
+Version 2.9.0 makes an answer easier to trust. The reply puts `result` last, so a client that shows only the start still shows how to check it, and the check now leaves a file. `fable_prepare` reads joined names in a long order, lists each path once, warns once for each folder, finds files named like credentials in all that is granted, and says which word set the job. `waited_s` says how long a call waited for its account, and `runs.jsonl` in the state directory keeps one line of counts for each launch. To upgrade, restart the server.
+
 Version 2.7.1 stops `fable_prepare` from running a git filter that a surveyed repository names. In 2.7.0 it could. To upgrade, restart the server.
 
 Version 2.6.1 makes a dry run refuse a resume that a real call would refuse. To upgrade, restart the server.
@@ -331,7 +333,9 @@ A short order is an advisor, what is wanted and a name, in any wording. "refacto
 name is looked up in the source roots (`workspace_paths_path`), the registered servers
 (`mcp_registry_paths`), and the folders and skills just inside each root. A name with no match or
 too many comes back in `missing` with the choices. When several match, those under the folder the
-server was started in are taken, and `before` names the others. A longer order needs `targets`.
+server was started in are taken, and `before` names the others. In a longer order only a path, or a
+joined name such as `export-tool` written in full, is read, so it may need `targets`. A tracker, a note or
+a ticket is never found by name: save its text as a file and pass that.
 
 It reads names, sizes and the repository's state, never the content of a file. It picks the parts of
 the answer from the role and from words in the order, such as "refactor", "plan" and "results".

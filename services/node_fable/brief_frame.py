@@ -17,11 +17,14 @@ FILL_MARK = "<<FILL "  # what a prepared draft holds where only the caller knows
 UNFILLED = f"The brief still holds {FILL_MARK.strip()} marks. Fill each one, or write none where there is nothing. A paid call refuses it."
 # What to do with an answer, given with each one, because a long run is easy to take on trust.
 AFTER = [
-    "Save the whole answer in a file. Read model_used and fallback_chain: say so if another model than the one asked for wrote it.",
-    "Open a good sample of its cited lines yourself, 20 or more for a long answer, and check again every number it calls wrong.",
-    "Check that every part you asked for is there, every requirement has a row, and no item needs a later one.",
-    "Compare it with your own list of faults: what it missed, what you missed, and where you think it is wrong, with proof.",
-    "Report the verdict, the plan, where you disagree, the cost and the choices left to the person who gave the order. Build nothing they have not agreed to.",
+    "Save the whole answer in a file outside the work. Say which model wrote it: read model_used, and fallback_chain when it is there.",
+    "Before you report or change anything, write a check file beside it: each cited line you opened, as path:line and holds or does not, "
+    "20 or more, or all when there are fewer. Each number the answer calls wrong, with the value you found. Each part you asked for that is "
+    "missing. Each point you turn down, by its number, with your proof.",
+    "Add to it what your own list of faults had that the answer missed, and what it had that you missed. If you wrote no list, say so.",
+    "Report the verdict in the advisor's own words, the plan, every choice it leaves to the person who gave the order, each point you turned "
+    "down, the cost, and the path of both files. Say so if the work changed while the run was out.",
+    "Build nothing they have not agreed to.",
 ]
 
 _UNSEEN_RE = re.compile(

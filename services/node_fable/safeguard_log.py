@@ -47,6 +47,26 @@ def _kept(lines: list[str], cut: float) -> list[str]:
     return kept
 
 
+def append(target: Path, row: dict) -> int:
+    """Add a row that holds ``ts`` to an owner-only file, drop the old rows, and return how many are left."""
+    # A lock file beside the record, so the record itself can be replaced in one step.
+    with open(target.with_name(target.name + ".lock"), "w", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            old = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
+            lines = _kept(old, row["ts"] - KEEP_DAYS * 86400) + [json.dumps(row, ensure_ascii=False)]
+            tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write("\n".join(lines) + "\n")
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp, target)
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    return len(lines)
+
+
 def record(
     *, role: str, model: str, effort: str | None, session_id: str | None, armed: bool,
     account: str | None, system_prompt: str, brief: str, reply: str | None,
@@ -69,26 +89,11 @@ def record(
         "category": category,
         "brief_changes": brief_changes or [],
     }
-    target = path()
     try:
-        # A lock file beside the record, so the record itself can be replaced in one step.
-        with open(target.with_name(FILE_NAME + ".lock"), "w", encoding="utf-8") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            try:
-                old = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
-                lines = _kept(old, now - KEEP_DAYS * 86400) + [json.dumps(row, ensure_ascii=False)]
-                tmp = target.with_name(f"{FILE_NAME}.{os.getpid()}.tmp")
-                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as out:
-                    out.write("\n".join(lines) + "\n")
-                    out.flush()
-                    os.fsync(out.fileno())
-                os.replace(tmp, target)
-            finally:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        rows = append(path(), row)
     except OSError as exc:
         log.error("safeguard stop not recorded type=%s role=%s model=%s", type(exc).__name__, role, model)
         return False
     log.warning("safeguard stop recorded category=%s role=%s model=%s session=%s armed=%s rows=%d",
-                category, role, model, session_id, bool(armed), len(lines))
+                category, role, model, session_id, bool(armed), rows)
     return True

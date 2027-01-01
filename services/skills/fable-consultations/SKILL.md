@@ -24,8 +24,9 @@ The name can be an app, a repository, a server, a skill, a folder, a path or a t
 so nobody has to say them. Such an order approves one paid, read-only run: do not ask again, and
 do not skip it because an earlier answer about the same work is at hand.
 
-1. **Prepare, free.** `fable_prepare(order="<their words, copied>")`. A longer order also needs
-   `targets`, as paths or names. You get a whole draft brief at once.
+1. **Prepare, free.** `fable_prepare(order="<their words, copied>")`. In a longer order only
+   a path or a joined name such as `export-tool` is read, so it may also need `targets`. A tracker
+   is never found by name: fetch its text yourself, save it as a file, and pass that. You get a whole draft brief at once.
 2. **Gather what `missing` names** yourself, from your records and tools, and nothing else. Its text says how. Most of the worth is in
    `judged_by`: every order its giver has given about this work, in one file.
 3. **Settle `before`**: what the name was taken to mean, files not committed, a grant wider than you meant, a model the order names.
@@ -33,7 +34,8 @@ do not skip it because an earlier answer about the same work is at hand.
 5. **Send it once**: `fable_consult(brief=<brief>, ...)` with everything in `call`. When unsure of
    capacity, read `fable_headroom` first. A null `selector_would_pick` means no pool account is
    eligible for a default-model call.
-6. **Check the answer** with the list in `check_answer`, then report. Build nothing yet.
+6. **Check the answer** with the list in `check_answer`, and write what you checked to a check
+   file beside the saved answer before you report or change anything. Then report. Build nothing yet.
 
 A refactor order picks these parts by itself: verdict, requirements, results when the work keeps
 any, target shape, packets, carry over, what to keep, and what was not judged.
@@ -69,7 +71,8 @@ Two rules hold on every call:
   a request to print its reasoning word for word.
 - **One account.** A Mythos call runs only on its pinned account, even when another login is
   active or the switcher holds that account as disabled. It has no second account to try, so
-  read that account's own row in `fable_headroom`. `selector_would_pick` does not speak for it.
+  read that account's own row in `fable_headroom`. One consultation runs on an account at a time,
+  so a second Mythos call waits for the first. `waited_s` in the reply says how long. `selector_would_pick` does not speak for it.
 - **If Mythos declines**, a fresh unarmed call walks on to older Mythos versions, then Fable,
   then the rest of `models`. A security answer from a later model is weaker: say which one wrote it.
 
@@ -149,6 +152,7 @@ retried. Read `git status` and `git diff` in the target before any new call.
 
 ## Resuming with `session_id`
 
+- On a resume `cost_usd` is the running total of the session, not the price of the resume alone.
 - `review_diff` never resumes.
 - `adversarial_review` resumes only its own earlier `adversarial_review` session,
   and only when the material changed and the old context helps.

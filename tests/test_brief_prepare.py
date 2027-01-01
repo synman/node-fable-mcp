@@ -58,7 +58,7 @@ def test_the_draft_states_what_the_paths_hold(repo):
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout[:12]
     assert f"at commit {head} with 1 file not committed: tool.py" in out["brief"]
     assert f"{repo}/README.md: the work's own guide" in out["brief"]
-    assert f"search them: 1 file over 256 KB, such as {repo.resolve()}/big.json" in out["brief"]
+    assert f"search them: 1 file over 256 KB, such as {repo}/big.json" in out["brief"]
     before = "\n".join(out["before"])
     assert "1 file not committed: tool.py" in before and "leaves out: raw/" in before
 
@@ -97,7 +97,7 @@ def test_the_yardstick_and_first_reads_are_granted_and_come_first(repo, tmp_path
     assert not any("grants its whole folder" in b for b in out["before"])
     (orders.parent / "my-own-faults.md").write_text("x")
     out = _prepare([repo], **{**FILLED, "judged_by": str(orders)})
-    assert any("grants its whole folder, with 1 other entries" in b for b in out["before"])
+    assert any("grants its whole folder, with 1 other entry" in b for b in out["before"])
 
 
 def test_quotes_can_be_the_yardstick(repo):
@@ -215,3 +215,39 @@ def test_the_survey_starts_no_filter_a_repository_names(tmp_path, kind, nested):
     found = brief_prepare.survey(str(top))
     assert not mark.exists()
     assert found["changed"] == ([] if nested else ["a.txt"])
+
+
+def test_each_path_is_listed_once_and_a_granted_neighbour_is_no_warning(tmp_path):
+    for name in ("orders.md", "tracker.md", "tangents.md"):
+        (tmp_path / name).write_text("x")
+    call = {"judged_by": str(tmp_path / "orders.md"), "read_first": [f"{tmp_path}/{n}: words on {n}" for n in ("orders.md", "tracker.md", "tangents.md")]}
+    out = _prepare([tmp_path / "tracker.md"], **{**FILLED, **call})
+    reading = out["brief"].split("READ, in this order:\n")[1].split("Not here")[0]
+    assert [reading.count(f"{tmp_path}/{n}") for n in ("orders.md", "tracker.md", "tangents.md")] == [1, 1, 1]
+    assert "the yardstick, what this work is judged by. words on orders.md" in reading and "words on tracker.md. The work itself." in reading
+    assert not any("grants its whole folder" in b for b in out["before"])
+    (tmp_path / "own.md").write_text("x")
+    assert sum("grants its whole folder, with 1 other entry" in b for b in _prepare([tmp_path / "tracker.md"], **{**FILLED, **call})["before"]) == 1
+
+
+def test_a_credential_beside_a_granted_file_is_named(tmp_path):
+    (tmp_path / "tool.py").write_text("x")
+    (tmp_path / ".env").write_text("x")
+    said = [b for b in _prepare([tmp_path / "tool.py"])["before"] if "look like credentials" in b]
+    assert len(said) == 1 and f"{tmp_path.resolve()}/.env" in said[0]
+    (tmp_path / "more").mkdir()
+    (tmp_path / "more" / ".env").write_text("x")
+    said = [b for b in _prepare([tmp_path])["before"] if "look like credentials" in b]
+    assert len(said) == 1  # a folder that was surveyed is not named twice
+
+
+@pytest.mark.parametrize("words, asked", [
+    ("give clear optimization reccomendations", True), ("for improvings its reliability", True), ("list the fixes", True),
+    ("say what it is", False), ("read the prefix and the exchange", False)])
+def test_changes_are_asked_for_in_any_spelling(words, asked):
+    assert ("changes" in brief_prepare.pick_parts("adversarial_review", words, None, None)) is asked
+
+
+def test_the_advisor_is_told_to_try_its_own_tools_for_what_is_not_here(repo):
+    assert brief_prepare.OWN_TOOLS in _prepare([repo], not_here="the live host")["brief"]
+    assert brief_prepare.OWN_TOOLS not in _prepare([repo], not_here="none")["brief"]

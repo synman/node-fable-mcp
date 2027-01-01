@@ -70,3 +70,8 @@ def test_a_dry_run_refuses_a_resume_of_an_unknown_session():
     with pytest.raises(FableError) as refusal:
         runner.consult(role="adversarial_review", brief="Read a/b.", session_id="no-such-session", dry_run=True)
     assert refusal.value.error_class == "unknown_session"
+
+
+def test_the_check_leaves_a_file_before_anything_is_reported():
+    said = " ".join(brief_frame.AFTER)
+    assert "Before you report or change anything, write a check file" in said and "every choice it leaves" in said

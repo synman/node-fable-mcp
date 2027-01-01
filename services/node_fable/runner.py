@@ -129,7 +129,7 @@ import threading
 import time
 import uuid
 
-from node_fable import account_snapshot, accounts, brief_cleaner, brief_frame, call_state, config, logs, mcp_grant, prompts, safeguard_log, scrub
+from node_fable import account_snapshot, accounts, brief_cleaner, brief_frame, call_state, config, logs, mcp_grant, prompts, run_log, safeguard_log, scrub
 from node_fable.errors import FableError
 
 log = logging.getLogger(__name__)
@@ -625,6 +625,7 @@ class Call:
 
     def __init__(self) -> None:
         self.cancelled = False
+        self.waiting = False  # for an account that another consultation holds
 
 
 # Every consultation now running, with the call that launched it. The lock covers
@@ -1157,9 +1158,14 @@ def _wait_for_account(lock_fh, account: str) -> bool:
         except BlockingIOError:
             if not waited:  # one line for the whole wait, not one per try
                 waited = True
+                if call is not None:
+                    call.waiting = True
                 log.info("waiting for a consultation on the same account account=%s", logs.account_tag(account))
         else:
             if waited:
+                if call is not None:
+                    call.waiting = False
+                _current.waited_s = getattr(_current, "waited_s", 0.0) + time.monotonic() - began
                 log.info("account free after a wait account=%s waited_s=%d",
                          logs.account_tag(account), time.monotonic() - began)
             return True
@@ -1230,6 +1236,7 @@ def _attempt(
     # it is removed: two server processes (one per CC session) must not run
     # concurrent consultations on the same account, and two resumes of one session
     # share one folder, which the later one would otherwise empty under the first.
+    waited_before = getattr(_current, "waited_s", 0.0)
     with open(lock_path, "w", encoding="utf-8") as lock_fh:
         if not _wait_for_account(lock_fh, account):
             return classify(-1, "", "cancelled before launch", False,
@@ -1275,6 +1282,9 @@ def _attempt(
                         "consultation end %s rc=%s status=%s failure=%s cost_usd=%s ms=%d",
                         line, rc, payload.get("status"), payload.get("failure_class"),
                         cost if isinstance(cost, (int, float)) else "-", (time.monotonic() - began) * 1000)
+                run_log.record(payload, role=role, model=model, effort=effort, armed=confirmed, resume=bool(session_id),
+                               session_id=mint_id, account=account, brief=brief, ms=int((time.monotonic() - began) * 1000),
+                               waited_s=round(getattr(_current, "waited_s", 0.0) - waited_before, 1))
                 return payload
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
@@ -1350,9 +1360,12 @@ def consult(*, brief: str, clean_brief: bool = True, dry_run: bool = False, **ca
         if brief_frame.FILL_MARK in brief and not dry_run:
             raise FableError("invalid_brief", brief_frame.UNFILLED)
         notes = brief_frame.notes(brief, call.get("role"), call.get("material"), call.get("target_repo")) + notes
+    _current.waited_s = 0.0
     out = _dry_run(brief=brief, **call) if dry_run else _consult_ladder(brief=brief, brief_changes=changes, **call)
     out["brief_changes"] = changes
     out["brief_notes"] = notes
+    if not dry_run:
+        out["waited_s"] = round(_current.waited_s, 1)
     if out.get("status") == "ok" and not dry_run:
         out["check_answer"] = brief_frame.AFTER
     return out

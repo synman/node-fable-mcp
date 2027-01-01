@@ -81,6 +81,8 @@ returns the newest version of it in `models`, compared as numbers (operator orde
   itself: no invented fact, purpose, approval or suspicion. It reads names, sizes and repository state, not content.
   A few keywords and a name must stay enough (`short_order.py`, operator order 2026-12-31): never add a required argument.
   A new lesson about briefs goes in `brief_prepare.py`, where every caller gets it, not in one caller's prompt.
+- **Runs are counted** (`run_log.py`): one row for each launch in `runs.jsonl`, counts and codes only. Never add
+  the brief, the answer, a path or an address to it.
 - **The brief cleaner** (`brief_cleaner.py`, operator order 2026-12-31) rewords only house
   words and thinking requests, once, before the first launch, and lists each edit in the
   reply. Never add a list of sensitive words to soften, an invented purpose, or a

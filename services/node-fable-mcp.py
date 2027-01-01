@@ -43,7 +43,7 @@ switch = logs.start()  # before the SDK builds its server, which would set loggi
 sdk.withhold_sdk_text()
 log = logging.getLogger("node_fable.server")  # not __name__, which is __main__ when run
 
-__version__ = "2.8.3"
+__version__ = "2.9.0"
 
 INSTRUCTIONS = """\
 SPEND AND WRITE RISK: `fable_consult` costs real money on a real account on every call, and `confirmed=True` arms it to edit and write files on the granted directories. Set `confirmed` only on explicit operator approval.
@@ -111,6 +111,8 @@ _SERVER_BUILD_SHA = _server_build_sha()
 
 def _json(payload: dict) -> str:
     payload.setdefault("server_build", _SERVER_BUILD_SHA)
+    if "result" in payload:  # last, because a client may show only the start of a long reply
+        payload["result"] = payload.pop("result")
     return json.dumps(payload, ensure_ascii=False, default=str)
 
 
@@ -183,14 +185,15 @@ def _logged(fn):
     return run
 
 
-async def _keep_reporting(ctx: Context) -> None:
+async def _keep_reporting(ctx: Context, call: runner.Call) -> None:
     """Send progress while a consultation runs: a client may drop a stdio call that
     stays silent. The SDK sends nothing when the caller asked for no progress."""
     started = anyio.current_time()
     try:
         while True:
             await anyio.sleep(PROGRESS_EVERY_S)
-            await ctx.report_progress(anyio.current_time() - started, message="consultation running")
+            await ctx.report_progress(anyio.current_time() - started, message=(
+                "waiting: another consultation is using this account" if call.waiting else "consultation running"))
     except Exception as exc:  # a failed report never takes the consultation down
         log.warning("progress reports stopped type=%s", type(exc).__name__)
 
@@ -357,7 +360,7 @@ async def fable_consult(
     try:
         async with anyio.create_task_group() as beat:
             if ctx is not None:
-                beat.start_soon(_keep_reporting, ctx)
+                beat.start_soon(_keep_reporting, ctx, call)
             result = await anyio.to_thread.run_sync(consult, abandon_on_cancel=True)
             beat.cancel_scope.cancel()
     except anyio.get_cancelled_exc_class():

@@ -89,8 +89,40 @@ def asking(order: str) -> str:
 
 
 def role(order: str) -> str:
+    return role_and_word(order)[0]
+
+
+def role_and_word(order: str) -> tuple[str, str | None]:
+    """The role an order asks for, and the word that said so. None when no word did, which means a review."""
     said = asking(order)
-    return next((name for name, asks in _ROLE_WORDS if asks.search(said)), "adversarial_review")
+    for name, asks in _ROLE_WORDS:
+        found = asks.search(said)
+        if found:
+            return name, next(w for w in re.findall(r"[\w-]+", said[found.start():]))
+    return "adversarial_review", None
+
+
+NO_ROOTS = (f"No list of source roots can be read on this machine (setting {config.ENV_WORKSPACE_PATHS_PATH}), so most names find "
+            "nothing here. Pass paths. ")
+
+
+def has_roots() -> bool:
+    return bool(census.load_workspace_registry())
+
+
+def _joined(order: str) -> list[str]:
+    return list(dict.fromkeys(w for w in words(order) if "/" not in w and re.search(r"\w[-_]\w", w)))
+
+
+def _spelled_names(order: str, known: list[tuple[str, str, bool]]) -> list[str]:
+    names = {n.lower() for n, _p, _s in known}
+    paths = [w for w in words(order) if w.startswith(("/", "~/")) and os.path.exists(os.path.expanduser(w))]
+    return list(dict.fromkeys(paths + [w for w in _joined(order) if w.lower() in names]))
+
+
+def unread_names(order: str) -> list[str]:
+    """Words of an order that look like a name, with two hyphens or more, for a caller told that no work was found."""
+    return [w for w in _joined(order) if w.count("-") > 1]
 
 
 def work(order: str, known: list[tuple[str, str, bool]]) -> list[tuple[str, list[str], list[str]]]:
@@ -98,9 +130,10 @@ def work(order: str, known: list[tuple[str, str, bool]]) -> list[tuple[str, list
 
     The longest run of words that names something wins, so "export tool" finds export-tool, and a
     verb nobody listed does no harm. A name inside another one, as in "alpha bench", is the inner
-    one. "this repo" is the folder the server was started in."""
+    one. "this repo" is the folder the server was started in. In a longer order only a path, or a
+    joined word such as export-tool that is a name in full, is read."""
     if not is_short(order):
-        return []
+        return [(name, *find(name, known)) for name in _spelled_names(order, known)]
     said, own = words(order), set(_own_words(order))
     found, used = [], set()
     for size in range(min(len(said), OWN_WORDS), 0, -1):

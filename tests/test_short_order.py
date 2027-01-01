@@ -148,3 +148,33 @@ def test_a_word_that_named_nothing_is_said_out_loud(desk):
     assert any(b.startswith("I read nothing from poem.") for b in out["before"])
     plain = brief_prepare.prepare(order="saga refactor export tool")
     assert not any(b.startswith("I read nothing") for b in plain["before"])
+
+
+LONG = "have your saga advisor refactor {} adding any tangents we have opened here into it where they apply"
+
+
+def test_a_full_name_or_a_path_in_a_long_order_is_read(desk):
+    out = brief_prepare.prepare(order=LONG.format("export-tool"))
+    assert out["call"]["material"] == [f"{desk}/alpha/export-tool"]
+    assert any("longer than a name and a wish" in b for b in out["before"])
+    assert brief_prepare.prepare(order=LONG.format(f"{desk}/beta/notes"))["call"]["material"] == [f"{desk}/beta/notes"]
+
+
+def test_a_tracker_in_a_long_order_is_named_back_with_what_to_do(desk):
+    out = brief_prepare.prepare(order=LONG.format("speech-dialect-tracker"))
+    give = out["missing"][0]["give"]
+    assert out["call"] is None and "named speech-dialect-tracker" in give and brief_prepare.TRACKER in give
+    assert short_order.NO_ROOTS not in give
+
+
+def test_a_machine_with_no_list_of_roots_says_so(desk, monkeypatch):
+    monkeypatch.setenv("NODE_FABLE_WORKSPACE_PATHS_PATH", f"{desk}/none")
+    for order in ("saga review export-tool", LONG.format("export-tool")):
+        assert short_order.NO_ROOTS in brief_prepare.prepare(order=order)["missing"][0]["give"]
+
+
+def test_the_word_that_set_the_job_is_said(desk):
+    assert any('to be review_diff, from the word "patch"' in b for b in brief_prepare.prepare(order="review the patch export-tool")["before"])
+    assert any('from the word "refactor"' in b for b in brief_prepare.prepare(order="saga refactor export-tool")["before"])
+    assert any("no word asks for another" in b for b in brief_prepare.prepare(order="saga export-tool")["before"])
+    assert not any("I took the job" in b for b in brief_prepare.prepare(order="saga export-tool", role="plan")["before"])

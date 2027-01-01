@@ -151,3 +151,9 @@ def test_the_tool_text_and_the_instructions_name_mythos():
     tool = next(t for t in ENTRY.mcp._tool_manager.list_tools() if t.name == "fable_consult")
     param = inspect.signature(ENTRY.fable_consult, eval_str=True).parameters["model"].annotation.__metadata__[0].description
     assert "never a way round a Fable decline" in tool.description and "Mythos" in param and "Mythos" in ENTRY.INSTRUCTIONS
+
+
+def test_the_skill_says_what_a_caller_cannot_guess():
+    text = " ".join((Path(__file__).resolve().parents[1] / "services/skills/fable-consultations/SKILL.md").read_text().split())
+    for fact in ("a second Mythos call waits for the first", "`waited_s`", "running total of the session", "A tracker is never found by name", "check file"):
+        assert fact in text, fact

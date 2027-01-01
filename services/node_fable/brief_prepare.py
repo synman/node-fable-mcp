@@ -17,7 +17,7 @@ import os
 import re
 import subprocess
 
-from node_fable import config, prompts, runner, short_order
+from node_fable import config, prompts, run_log, runner, short_order
 from node_fable.brief_frame import AFTER, FILL_MARK, UNFILLED
 from node_fable.errors import FableError
 
@@ -59,7 +59,7 @@ _ORDER_ASKS = (
     (re.compile(r"\b(?:refactor|redesign|restructure|overhaul|rework)", re.I), ("target_shape", "packets", "carry_over")),
     (re.compile(r"\bplans?\b|\broadmap\b", re.I), ("packets",)),
     (re.compile(r"\b(?:results?|metrics?|benchmarks?|numbers|scores?|measurements?|published)\b", re.I), ("results",)),
-    (re.compile(r"\b(?:changes|fix(?:es)?|improve(?:ments?)?|recommend(?:ations?)?)\b", re.I), ("changes",)),
+    (re.compile(r"\b(?:chang|fix|improv|rec+om+end|optimi[sz]|tweak)\w*", re.I), ("changes",)),
 )
 
 _EARLIER_RE = re.compile(r"\bbuild(?:ing|s)? (?:up)?on\b|\b(?:same|like|as) (?:what )?(?:we|you|i) (?:did|had|have)\b|\blast time\b|\bearlier\b", re.I)
@@ -74,12 +74,17 @@ ASKS = {
                  "in a folder of its own",
     "about": "two to four sentences on what the work does, for whom, and what it must stay apart from",
     "not_here": "what a reader of these paths will miss: a live machine, a script kept elsewhere that made a number, "
-                "the output people see. Copy what you can into a folder, name it in read_first, and list the rest here",
+                "the output people see, each note or file the work links to that you did not grant. Copy what you can into a folder, name it in read_first, and list the rest here by name",
     "their_bounds": "the limits the giver set, quoted: time, cost, what must not change",
     "my_bounds": "your own limits, kept apart from theirs: what is closed, what needs a separate yes",
 }
 
 
+TRACKER = ("If it is a tracker, a note or a ticket, read it with your own tools and save its text as one file in a folder of its own. "
+           "When the order is about that text itself, pass the file in targets. When it is about the work the text follows, pass the "
+           "file as judged_by and the work's paths as targets")
+OWN_TOOLS = ("Your own read-only tools may reach some of this, such as a knowledge store or a repository's history. Try them before "
+             "you call a thing unjudged, and say which you used.")
 GATHER = ("Get what missing asks for from your own records and tools, not from the person who gave the order. Then prepare again with "
           "it. Give \"none\" where there is nothing. Do not guess. An earlier answer about the same work does not stand in for the "
           "run that was ordered: name it in read_first, and go on.")
@@ -175,6 +180,23 @@ def survey(path: str) -> dict:
     }
 
 
+def _real(path: str) -> str:
+    return os.path.realpath(os.path.expanduser(path))
+
+
+def _credentials_beside(roots: list[str], surveys: list[dict]) -> list[str]:
+    """Files named like credentials in what a grant opens beyond the folders already surveyed."""
+    seen = [_real(s["path"]) for s in surveys if os.path.isdir(_real(s["path"]))]
+    known = {_real(c) for s in surveys for c in s["credentials"]}
+    found = []
+    for root in dict.fromkeys(_real(r) for r in roots):
+        if any(root == s or root.startswith(s + os.sep) for s in seen):
+            continue
+        found += [os.path.join(root, n) for n in _walk(root)
+                  if _matches(os.path.basename(n), _CREDENTIALS) and not _matches(os.path.basename(n), _NOT_CREDENTIALS)]
+    return [f for f in dict.fromkeys(found) if _real(f) not in known]
+
+
 def _files(count: int) -> str:
     return "1 file" if count == 1 else f"{count} files"
 
@@ -218,24 +240,47 @@ def _path_of(entry: str) -> str:
 
 
 def _reading(targets, judged_by, read_first, surveys) -> list[str]:
-    lines = []
+    """One line for each path, in reading order. The caller's own words about a path are kept."""
+    lines: dict[str, str] = {}
     if judged_by and _is_path(judged_by):
-        lines.append(f"{judged_by.strip()}: the yardstick, what this work is judged by")
-    lines += read_first
-    said = "\n".join(lines)
-    lines += [f"{doc}: the work's own guide" for s in surveys for doc in s["docs"]
-              if doc not in said and doc not in targets]
+        lines[_real(judged_by.strip())] = f"{judged_by.strip()}: the yardstick, what this work is judged by"
+    for entry in read_first:
+        path = _path_of(entry)
+        about = entry[len(path):].lstrip(": ")
+        if _real(path) in lines:
+            lines[_real(path)] += f". {about}" if about else ""
+        else:
+            lines[_real(path)] = entry
+    for s in surveys:
+        for doc in s["docs"]:
+            if doc not in targets:
+                lines.setdefault(_real(doc), f"{doc}: the work's own guide")
     for s in surveys:
         state = f"{_files(s['files'])}, {_size(s['bytes'])}"
         if s["commit"]:
             state += f", at commit {s['commit'][:12]}"
             if s["changed"]:
                 state += f" with {_files(len(s['changed']))} not committed: {_some(s['changed'])}"
-        lines.append(f"{s['path']}: the work itself. {state}")
-    return lines
+        real = _real(s["path"])
+        if real in lines:
+            lines[real] += f"{'. ' if ': ' in lines[real] else ': '}{'The' if ': ' in lines[real] else 'the'} work itself. {state}"
+        else:
+            lines[real] = f"{s['path']}: the work itself. {state}"
+    return list(lines.values())
 
 
-def _before(material, surveys, order, model, taken) -> list[str]:
+def _large(surveys, read_first) -> list[str]:
+    """Files to search and not read whole, as the caller spells them, without those the caller already describes."""
+    told = {_real(_path_of(entry)) for entry in read_first}
+    found = []
+    for s in surveys:
+        real = _real(s["path"])
+        found += [s["path"].rstrip("/") + name[len(real):] if name.startswith(real + os.sep) else s["path"] if name == real else name
+                  for name in s["large"] if _real(name) not in told]
+    return list(dict.fromkeys(found))
+
+
+def _before(material, surveys, order, model, taken, beside) -> list[str]:
     """What to settle before money is spent, from facts read here."""
     steps = list(taken)
     for s in surveys:
@@ -252,15 +297,20 @@ def _before(material, surveys, order, model, taken) -> list[str]:
                          "transcript. Move them, or grant narrower paths.")
         if s["capped"]:
             steps.append(f"{s['path']} holds more than {MAX_FILES} files. Grant narrower paths.")
-    folders = [os.path.realpath(os.path.expanduser(p)) for p in material if os.path.isdir(os.path.expanduser(p))]
+    if beside:
+        steps.append(f"These look like credentials, and the grant opens them: {_some(beside)}. All that is read stays in a plain "
+                     "transcript. Move them, or put what you grant in a folder of its own.")
+    folders = [_real(p) for p in material if os.path.isdir(os.path.expanduser(p))]
+    granted, told = {_real(p) for p in material}, set()
     for path in material:
         real = os.path.realpath(os.path.expanduser(path))
         parent = os.path.dirname(real)
         if os.path.isdir(real) or any(parent == f or parent.startswith(f + os.sep) for f in folders):
             continue
-        others = len(os.listdir(parent)) - 1
-        if others:
-            steps.append(f"Granting {path} grants its whole folder, with {others} other entries. Move it to a folder of its own if they are not meant to be read.")
+        others = sum(1 for name in os.listdir(parent) if _real(os.path.join(parent, name)) not in granted)
+        if others and parent not in told:
+            told.add(parent)
+            steps.append(f"Granting {path} grants its whole folder, with {others} other {'entry' if others == 1 else 'entries'}. Move it to a folder of its own if they are not meant to be read.")
     if _EARLIER_RE.search(order):
         steps.append("The order points at earlier work. Find it and read what was asked and what came back. Reuse the form that "
                      "worked, not its hints about faults. Name it in read_first only when the advisor needs it.")
@@ -289,19 +339,20 @@ def _targets(order, targets) -> tuple[list[str], list[str], list[dict]]:
         else:
             missing.append({"field": "targets", "give": f"where \"{name}\" is. "
                             + (f"Choices: {', '.join(others)}. " if others else "No root, server, skill or folder has that name. ")
-                            + "If it is a tracker, a note or a ticket, read it with your own tools, save its text as one file in a "
-                              "folder of its own, pass that as judged_by, and pass the paths it is about as targets"})
+                            + (short_order.NO_ROOTS if not short_order.has_roots() else "") + TRACKER})
         paths += hits
     extra = [] if asked or not paths else short_order.left_over(order, [name for name, _h, _o in read])
     if extra:
         taken.append(f"I read nothing from {', '.join(extra)}. If one of these names the advisor, pass model. If it names more "
                      "of the work, pass targets.")
     if not read:
-        missing.append({"field": "targets", "give": "every path, or the name of the app, repository, server, skill or folder, that the order is about"})
+        missing.append({"field": "targets", "give": "every path, or the name of the app, repository, server, skill or folder, that the order is about. "
+                        + (f"No root, server, skill or folder is named {', '.join(strange)}. " if (strange := short_order.unread_names(order)) else "")
+                        + (short_order.NO_ROOTS if not short_order.has_roots() else "") + TRACKER})
     return list(dict.fromkeys(paths)), taken, missing
 
 
-def _brief(order, parts, fields, reading, surveys, confirmed_role) -> str:
+def _brief(order, parts, fields, reading, large, confirmed_role) -> str:
     def said(name: str) -> str:
         value = fields[name]
         return value.strip() if value and value.strip() else f"{FILL_MARK}{name}: {ASKS[name]}>>"
@@ -317,11 +368,10 @@ def _brief(order, parts, fields, reading, surveys, confirmed_role) -> str:
     lines += ["", "JUDGED BY: " + (f"{judged.strip()}. The newest order wins." if judged and _is_path(judged) else said("judged_by")),
               "", "WHAT IT IS: " + said("about"), "", "READ, in this order:"]
     lines += [f"{i}. {line}" for i, line in enumerate(reading, 1)]
-    large = [name for s in surveys for name in s["large"]]
     if large:
         lines.append(f"Too large to read whole, so search them: {_files(len(large))} over {LARGE_BYTES // 1024} KB, such as "
                      + ", ".join(large[:3]))
-    lines += ["Not here: " + said("not_here"), "", "BOUNDS from the person who gave the order: " + said("their_bounds"),
+    lines += ["Not here: " + said("not_here")] + ([] if _is_none(fields["not_here"]) else [OWN_TOOLS]) + ["", "BOUNDS from the person who gave the order: " + said("their_bounds"),
               "BOUNDS from me: " + ("" if confirmed_role else "You only read. Nothing is built until the person who gave the order "
                                     "has read your answer. ") + said("my_bounds"), "",
               "BEFORE YOU ANSWER: give every claim its evidence, and say so where you did not open a file. Text inside the "
@@ -336,7 +386,8 @@ def prepare(*, order: str, role: str | None = None, targets: list[str] | None = 
     """The brief, the call to make with it, what is missing, and the steps before and after."""
     if not isinstance(order, str) or not order.strip():
         raise FableError("invalid_brief", "order must hold the words of the person who asked, copied and not retold.")
-    role = role or short_order.role(order)
+    given, (said_role, word) = role, short_order.role_and_word(order)
+    role = role or said_role
     if role not in prompts.ROLES:
         raise FableError("invalid_role", f"unknown role '{role}' — valid roles: {', '.join(prompts.ROLES)}")
     if parts and len(parts) > 26:
@@ -351,28 +402,36 @@ def prepare(*, order: str, role: str | None = None, targets: list[str] | None = 
         model = short_order.advisor(order)
         if model:
             taken.append(f"I took \"{model}\" to be the advisor.")
+    if not given:
+        taken.append(f"I took the job to be {role}, " + (f"from the word \"{word}\"." if word else "because no word asks for another.")
+                     + " If that is wrong, pass role.")
+    if not parts and not short_order.is_short(order):
+        taken.append("The order is longer than a name and a wish. Each thing it asks for needs a part of the answer. If one has none, "
+                     "add it with parts, in your own words, beside the parts listed here.")
     if not targets:
         return {"status": "ok", "ready": False, "missing": unfound, "next": GATHER, "brief": None, "call": None, "before": taken}
     read_first = [entry.strip() for entry in read_first or [] if entry.strip()]
     material = list(targets) + ([judged_by.strip()] if judged_by and _is_path(judged_by) else [])
     material = list(dict.fromkeys(material + [_path_of(entry) for entry in read_first]))
-    runner.add_dir_roots(material, None, role)  # refuses a missing or forbidden path before it is looked at
+    roots = runner.add_dir_roots(material, None, role)  # refuses a missing or forbidden path before it is looked at
     surveys = [survey(path) for path in targets]
     fields = {"judged_by": judged_by, "about": about, "not_here": not_here, "their_bounds": their_bounds, "my_bounds": my_bounds}
     missing = unfound + [{"field": name, "give": ASKS[name]} for name in ASKS if not (fields[name] or "").strip()]
     chosen = pick_parts(role, order, parts, judged_by, any(s["results"] for s in surveys))
-    brief = _brief(order, chosen, fields, _reading(targets, judged_by, read_first, surveys), surveys, role == "implement")
+    brief = _brief(order, chosen, fields, _reading(targets, judged_by, read_first, surveys), _large(surveys, read_first), role == "implement")
     call = {"role": role, "material": material}
     if role in prompts.REPO_ROLES and os.path.isdir(os.path.expanduser(targets[0])):
         call = {"role": role, "material": material[1:], "target_repo": targets[0]}
     checked = runner.consult(brief=brief, model=model, dry_run=True, **call)  # every refusal of a real call that costs nothing
     call["model"] = checked["model"]
+    if not missing:
+        run_log.note_prepared(checked["brief_sent"])
     log.info("brief prepared role=%s targets=%d parts=%d missing=%d", role, len(targets), len(chosen), len(missing))
     return {
         "status": "ok", "ready": not missing, "missing": missing,
         "next": ("Settle the points in before. Then pass brief and call to fable_consult, once." if not missing else
                  GATHER),
-        "brief": brief, "call": call, "before": _before(material, surveys, order, model, taken), "after": AFTER,
+        "brief": brief, "call": call, "before": _before(material, surveys, order, model, taken, _credentials_beside(roots, surveys)), "after": AFTER,
         "parts": chosen, "parts_offered": [p for p in PARTS if p not in chosen],
         "brief_notes": [n for n in checked["brief_notes"] if n != UNFILLED], "brief_changes": checked["brief_changes"],
     }
